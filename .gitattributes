@@ -1,0 +1,8 @@
+* text=auto
+# Shell scripts must keep LF line endings to run on Linux CI.
+android/gradlew text eol=lf
+*.sh text eol=lf
+# Windows scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.jar binary

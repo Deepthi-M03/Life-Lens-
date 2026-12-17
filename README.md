@@ -14,6 +14,11 @@ LifeLens is an AI-powered mobile application that uses facial recognition to det
  -> React.js
  -> Kotlin (Android Development)
  -> AI/ML for face and age detection
+**Current implementation (Milestone 1)**
+ -> Native Android app in `android/` (Kotlin, Jetpack Compose) acting as Device Owner and suspending apps through `DevicePolicyManager`
+ -> FastAPI backend skeleton in `backend/`
+ -> Age is estimated as an age group on the device; LifeLens does not identify people or store face templates (see `docs/adr/0004-privacy-and-on-device-inference.md`). Camera and AI work start in Milestone 3.
+ -> Status, verified results and known gaps: `docs/Roadmap.md`; setup: `docs/Provisioning.md`
 **Future Scope**
  -> Improve accuracy of age detection
  -> Add advanced parental control settings

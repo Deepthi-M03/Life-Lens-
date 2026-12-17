@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Device Owner capabilities (package suspension, user restrictions) do not depend on legacy
+  <uses-policies> entries, so none are requested. Add entries only when a specific legacy
+  device-admin policy is actually used.
+-->
+<device-admin>
+    <uses-policies />
+</device-admin>
