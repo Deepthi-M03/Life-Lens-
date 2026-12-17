@@ -29,6 +29,14 @@ adb install -r -t android\app\build\outputs\apk\debug\app-debug.apk
 adb shell dpm set-device-owner com.lifelens.app/com.lifelens.device.policy.LifeLensDeviceAdminReceiver
 ```
 
+### Known emulator quirk: "already some accounts" right after boot
+
+Observed on the API 36 emulator: immediately after a `-wipe-data` cold boot, `dpm set-device-owner`
+failed with `IllegalStateException: Not allowed to set the device owner because there are already
+some accounts on the device`, while `dumpsys account` reported `Accounts: 0`. The same command
+succeeded about a minute later. The provisioning script checks the account count first, then
+retries only for this specific error.
+
 ### Why `am instrument` instead of `connectedAndroidTest`
 
 `connectedAndroidTest` uninstalls the app when it finishes, and Android refuses to uninstall the

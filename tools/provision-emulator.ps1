@@ -34,9 +34,11 @@ Wait-LifeLensBoot
 $devices = (Invoke-Adb devices) | Select-String -Pattern "`tdevice$"
 if (@($devices).Count -ne 1) { throw "Expected exactly one connected device, found $(@($devices).Count). Disconnect others." }
 
-$accounts = (Invoke-Adb shell dumpsys account) | Select-String -Pattern 'Account \{name='
-if (@($accounts).Count -gt 0) {
-    throw "Device has $(@($accounts).Count) account(s). Device Owner requires none: wipe the device first (-WipeAvd)."
+$accountCounts = (Invoke-Adb shell dumpsys account) | Select-String -Pattern '^\s*Accounts:\s*(\d+)' |
+    ForEach-Object { [int]$_.Matches[0].Groups[1].Value }
+$totalAccounts = ($accountCounts | Measure-Object -Sum).Sum
+if ($totalAccounts -gt 0) {
+    throw "Device has $totalAccounts account(s). Device Owner requires none: wipe the device first (-WipeAvd)."
 }
 
 Write-Host 'Building debug APKs...'
@@ -50,8 +52,18 @@ if (Test-LifeLensDeviceOwner) {
     Write-Host 'LifeLens is already Device Owner.'
 } else {
     Write-Host "Setting Device Owner: $AdminComponent"
-    Invoke-Adb shell dpm set-device-owner $AdminComponent | Write-Host
+    # Observed on the API 36 emulator: right after a cold boot, DevicePolicyManagerService can
+    # report "already some accounts" although `dumpsys account` shows 0 (its account check is
+    # computed asynchronously). We verified 0 accounts above, so retry a few times.
+    $adb = Get-Adb
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        $result = (& $adb shell dpm set-device-owner $AdminComponent 2>&1) -join "`n"
+        if ($result -match '^Success') { Write-Host $result; break }
+        if ($result -notmatch 'already some accounts' -or $attempt -eq 6) { throw "set-device-owner failed: $result" }
+        Write-Host "Attempt $attempt refused (stale account check right after boot); retrying in 20 s..."
+        Start-Sleep -Seconds 20
+    }
 }
 
 if (-not (Test-LifeLensDeviceOwner)) { throw 'Device Owner was NOT set (see output above).' }
-Write-Host 'OK: dumpsys device_policy reports LifeLens as Device Owner.'
+Write-Host 'OK: `dpm list-owners` reports LifeLens as Device Owner.'

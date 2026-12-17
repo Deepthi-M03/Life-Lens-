@@ -55,8 +55,15 @@ function Get-LifeLensApk {
 }
 
 function Test-LifeLensDeviceOwner {
-    $dump = (Invoke-Adb shell dumpsys device_policy) -join "`n"
-    return $dump -match [regex]::Escape($script:AppId) -and $dump -match 'Device Owner'
+    # `dpm list-owners` prints one line per owner, e.g.
+    #   User 0: admin=com.lifelens.app/com.lifelens.device.policy.LifeLensDeviceAdminReceiver,DeviceOwner
+    # or "no owners". Require our package AND a Device Owner marker on the SAME line.
+    # (An earlier version matched the whole dumpsys text and gave a false positive.)
+    $lines = Invoke-Adb shell dpm list-owners
+    foreach ($line in $lines) {
+        if ($line -match [regex]::Escape("$($script:AppId)/") -and $line -match 'DeviceOwner|Device Owner') { return $true }
+    }
+    return $false
 }
 
 Export-ModuleMember -Function * -Variable AppId, AdminComponent, TargetId, AndroidDir
