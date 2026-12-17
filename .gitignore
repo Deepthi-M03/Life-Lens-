@@ -1,0 +1,42 @@
+# ---- Data that must never be committed (privacy + size) ----
+# Face images, datasets and model weights stay local. See docs/adr/0004.
+/datasets/
+/models/
+*.tflite
+*.onnx
+*.pt
+*.pth
+*.h5
+
+# ---- Secrets / signing ----
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+.vscode/
+*.iml
+
+# ---- Android / Gradle ----
+android/.gradle/
+android/.idea/
+android/.kotlin/
+android/local.properties
+android/captures/
+android/**/build/
+android/.externalNativeBuild/
+android/.cxx/
+
+# ---- Python backend ----
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/

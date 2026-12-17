@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Version-update checks are disabled on purpose: versions are pinned deliberately to the cached
+  Gradle 9.1.0 and compileSdk 36 (docs/adr/0003-build-toolchain.md). Upgrades are planned
+  changes, not lint noise. Every other check stays at its default severity.
+-->
+<lint>
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+</lint>

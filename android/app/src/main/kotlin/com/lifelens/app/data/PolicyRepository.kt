@@ -1,0 +1,155 @@
+package com.lifelens.app.data
+
+import com.lifelens.app.di.IoDispatcher
+import com.lifelens.core.common.log.LifeLensLog
+import com.lifelens.core.common.time.Clock
+import com.lifelens.core.database.AppPolicyDao
+import com.lifelens.core.database.AppPolicyEntity
+import com.lifelens.core.database.AuditLogDao
+import com.lifelens.core.database.AuditLogEntity
+import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.RejectionReason
+import com.lifelens.device.policy.SuspensionOutcome
+import com.lifelens.device.policy.SuspensionState
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+sealed interface RestrictionResult {
+    data object Applied : RestrictionResult
+    data class Rejected(val reason: RejectionReason) : RestrictionResult
+    data object NotDeviceOwner : RestrictionResult
+    data class Failed(val message: String) : RestrictionResult
+}
+
+sealed interface ReconcileReport {
+    data object NotDeviceOwner : ReconcileReport
+    data class Done(val checked: Int, val reapplied: Int, val failed: Int) : ReconcileReport
+}
+
+/**
+ * Coordinates the OS (via [DeviceOwnerController]), the stored policy and the audit log.
+ *
+ * Invariant: a policy is stored as "restricted" only after the OS confirmed the suspension.
+ * Every attempt, including refusals and failures, is written to the audit log.
+ */
+@Singleton
+class PolicyRepository @Inject constructor(
+    private val controller: DeviceOwnerController,
+    private val policyDao: AppPolicyDao,
+    private val auditDao: AuditLogDao,
+    private val clock: Clock,
+    @param:IoDispatcher private val io: CoroutineDispatcher,
+) {
+    private val mutex = Mutex()
+
+    fun observeRestrictedPackages(): Flow<Set<String>> =
+        policyDao.observeAll().map { list -> list.filter { it.restricted }.map { it.packageName }.toSet() }
+
+    fun observeAudit(limit: Int = 200): Flow<List<AuditLogEntity>> = auditDao.observeRecent(limit)
+
+    suspend fun setRestricted(packageName: String, restricted: Boolean): RestrictionResult =
+        withContext(io) {
+            mutex.withLock {
+                val action = if (restricted) ACTION_SUSPEND else ACTION_UNSUSPEND
+                when (val outcome = controller.setSuspended(listOf(packageName), restricted)) {
+                    SuspensionOutcome.NotDeviceOwner -> {
+                        audit(action, packageName, OUTCOME_NOT_DEVICE_OWNER, null)
+                        RestrictionResult.NotDeviceOwner
+                    }
+                    is SuspensionOutcome.Failed -> {
+                        val message = "${outcome.error.javaClass.simpleName}: ${outcome.error.message}"
+                        audit(action, packageName, OUTCOME_FAILED, message)
+                        RestrictionResult.Failed(message)
+                    }
+                    is SuspensionOutcome.Completed -> {
+                        val reason = outcome.rejected[packageName]
+                        when {
+                            packageName in outcome.applied -> {
+                                storePolicy(packageName, restricted)
+                                audit(action, packageName, OUTCOME_APPLIED, null)
+                                RestrictionResult.Applied
+                            }
+                            reason != null -> {
+                                // An app that was uninstalled can no longer be restricted: clear its policy.
+                                if (!restricted && reason == RejectionReason.NOT_INSTALLED) storePolicy(packageName, false)
+                                audit(action, packageName, OUTCOME_REJECTED, reason.name)
+                                RestrictionResult.Rejected(reason)
+                            }
+                            else -> {
+                                audit(action, packageName, OUTCOME_FAILED, "No result reported for package")
+                                RestrictionResult.Failed("No result reported for $packageName")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    /** Re-applies suspension for every stored restriction the OS no longer reports as suspended. */
+    suspend fun reconcile(): ReconcileReport = withContext(io) {
+        mutex.withLock {
+            if (!controller.isDeviceOwner()) {
+                LifeLensLog.w(TAG, "Reconcile skipped: not Device Owner")
+                return@withLock ReconcileReport.NotDeviceOwner
+            }
+            val restricted = policyDao.restricted()
+            var reapplied = 0
+            var failed = 0
+            for (policy in restricted) {
+                val pkg = policy.packageName
+                if (controller.suspensionState(pkg) == SuspensionState.Suspended) continue
+                val outcome = controller.setSuspended(listOf(pkg), suspended = true)
+                if (outcome is SuspensionOutcome.Completed && pkg in outcome.applied) {
+                    reapplied++
+                    audit(ACTION_RECONCILE, pkg, OUTCOME_APPLIED, null)
+                } else {
+                    failed++
+                    audit(ACTION_RECONCILE, pkg, OUTCOME_FAILED, outcome.toString())
+                }
+            }
+            LifeLensLog.i(TAG, "Reconcile: checked=${restricted.size} reapplied=$reapplied failed=$failed")
+            ReconcileReport.Done(checked = restricted.size, reapplied = reapplied, failed = failed)
+        }
+    }
+
+    private suspend fun storePolicy(packageName: String, restricted: Boolean) {
+        val existing = policyDao.get(packageName)
+        policyDao.upsert(
+            AppPolicyEntity(
+                packageName = packageName,
+                restricted = restricted,
+                minimumAgeGroup = existing?.minimumAgeGroup,
+                updatedAtMillis = clock.nowMillis(),
+            ),
+        )
+    }
+
+    private suspend fun audit(action: String, packageName: String?, outcome: String, detail: String?) {
+        auditDao.insert(
+            AuditLogEntity(
+                timestampMillis = clock.nowMillis(),
+                action = action,
+                packageName = packageName,
+                outcome = outcome,
+                detail = detail,
+            ),
+        )
+    }
+
+    companion object {
+        private const val TAG = "PolicyRepository"
+        const val ACTION_SUSPEND = "SUSPEND"
+        const val ACTION_UNSUSPEND = "UNSUSPEND"
+        const val ACTION_RECONCILE = "RECONCILE"
+        const val OUTCOME_APPLIED = "APPLIED"
+        const val OUTCOME_REJECTED = "REJECTED"
+        const val OUTCOME_NOT_DEVICE_OWNER = "NOT_DEVICE_OWNER"
+        const val OUTCOME_FAILED = "FAILED"
+    }
+}
