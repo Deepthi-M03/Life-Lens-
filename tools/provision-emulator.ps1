@@ -17,7 +17,10 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $WipeAvd
+    [string] $WipeAvd,
+    # Required to provision anything that is not an emulator. Device Owner on a physical phone
+    # can only be removed from inside LifeLens or by a factory reset.
+    [switch] $AllowPhysicalDevice
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'LifeLensTools.psm1') -Force
@@ -33,6 +36,12 @@ Wait-LifeLensBoot
 
 $devices = (Invoke-Adb devices) | Select-String -Pattern "`tdevice$"
 if (@($devices).Count -ne 1) { throw "Expected exactly one connected device, found $(@($devices).Count). Disconnect others." }
+
+$isEmulator = ((Invoke-Adb shell getprop ro.kernel.qemu) -join '').Trim() -eq '1' -or
+    ((Invoke-Adb shell getprop ro.boot.qemu) -join '').Trim() -eq '1'
+if (-not $isEmulator -and -not $AllowPhysicalDevice) {
+    throw 'The connected device is not an emulator. Refusing to provision it; pass -AllowPhysicalDevice if you really mean to.'
+}
 
 $accountCounts = (Invoke-Adb shell dumpsys account) | Select-String -Pattern '^\s*Accounts:\s*(\d+)' |
     ForEach-Object { [int]$_.Matches[0].Groups[1].Value }

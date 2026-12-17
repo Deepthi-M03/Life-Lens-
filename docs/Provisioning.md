@@ -39,8 +39,9 @@ retries only for this specific error.
 
 ### Why `am instrument` instead of `connectedAndroidTest`
 
-`connectedAndroidTest` uninstalls the app when it finishes, and Android refuses to uninstall the
-active Device Owner. The script installs the APKs and runs `am instrument` directly.
+`connectedAndroidTest` uninstalls the app when it finishes. Uninstalling the active Device Owner
+is expected to be refused by Android (not yet verified here), and even if it succeeded it would
+drop Device Owner. The script installs the APKs and runs `am instrument` directly.
 
 ## Removing Device Owner
 
@@ -66,6 +67,6 @@ active Device Owner. The script installs the APKs and runs `am instrument` direc
 |---|---|---|
 | Suspend / unsuspend apps | `setPackagesSuspended` | Used in M1. Android refuses some packages (returned as failures) |
 | Read suspension | `isPackageSuspended` | Used in M1 |
-| Block own uninstall | (implicit) | Android already blocks uninstalling the active DO |
+| Block own uninstall | (implicit) | Expected from Android for the active DO; **not yet verified** |
 | Hardening restrictions | `addUserRestriction` | Planned for M2 (safe boot, factory reset, debugging, add user) |
 | Grant Usage access | n/a | **Not possible**: it is an app-op; the user must enable it in Settings |

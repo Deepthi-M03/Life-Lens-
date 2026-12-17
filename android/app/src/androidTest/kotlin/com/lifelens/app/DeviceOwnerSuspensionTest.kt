@@ -33,6 +33,7 @@ class DeviceOwnerSuspensionTest {
 
     private lateinit var context: Context
     private lateinit var controller: DpmDeviceOwnerController
+    private var targetWasSuspended = false
 
     @Before
     fun preconditions() {
@@ -44,11 +45,13 @@ class DeviceOwnerSuspensionTest {
         } catch (e: PackageManager.NameNotFoundException) {
             fail("$TARGET is not installed. Install the :testtarget APK first.")
         }
+        // Remember the device's real state so the test leaves it as it found it.
+        targetWasSuspended = controller.suspensionState(TARGET) == SuspensionState.Suspended
     }
 
     @After
-    fun cleanUp() {
-        if (controller.isDeviceOwner()) controller.setSuspended(listOf(TARGET), suspended = false)
+    fun restoreState() {
+        if (controller.isDeviceOwner()) controller.setSuspended(listOf(TARGET), suspended = targetWasSuspended)
     }
 
     @Test

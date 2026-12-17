@@ -16,7 +16,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import com.lifelens.core.common.log.LifeLensLog
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +70,15 @@ object AppModule {
     @Provides @IoDispatcher
     fun ioDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
+    /**
+     * Long-lived work (e.g. startup reconcile). An uncaught exception is logged instead of
+     * crashing the process, which would otherwise repeat on every launch.
+     */
     @Provides @Singleton @ApplicationScope
-    fun applicationScope(@IoDispatcher io: CoroutineDispatcher): CoroutineScope = CoroutineScope(SupervisorJob() + io)
+    fun applicationScope(@IoDispatcher io: CoroutineDispatcher): CoroutineScope =
+        CoroutineScope(
+            SupervisorJob() + io + CoroutineExceptionHandler { _, e ->
+                LifeLensLog.e("AppScope", "Uncaught exception in application scope", e)
+            },
+        )
 }

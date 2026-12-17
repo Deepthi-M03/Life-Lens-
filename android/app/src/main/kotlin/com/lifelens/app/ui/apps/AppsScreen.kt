@@ -66,7 +66,10 @@ fun AppsScreen(viewModel: AppsViewModel = hiltViewModel()) {
             items(state.rows, key = { it.packageName }) { row ->
                 AppRowItem(
                     row = row,
-                    enabled = state.isDeviceOwner && state.busyPackage == null && !row.isProtected,
+                    // A protected app can't be suspended, but if Android reports it suspended
+                    // (e.g. before it became protected) the switch stays usable to lift it.
+                    enabled = state.isDeviceOwner && state.busyPackage == null &&
+                        (!row.isProtected || row.osState == SuspensionState.Suspended),
                     busy = state.busyPackage == row.packageName,
                     onToggle = { viewModel.setRestricted(row, it) },
                 )
@@ -89,7 +92,7 @@ private fun AppRowItem(row: AppRow, enabled: Boolean, busy: Boolean, onToggle: (
                 Text(stringResource(R.string.apps_system_app), style = MaterialTheme.typography.labelSmall)
             }
             val stateText = when {
-                row.isProtected -> stringResource(R.string.apps_protected)
+                row.isProtected && row.osState != SuspensionState.Suspended -> stringResource(R.string.apps_protected)
                 row.restrictedByPolicy && row.osState == SuspensionState.NotSuspended ->
                     stringResource(R.string.apps_state_mismatch)
                 row.osState == SuspensionState.Suspended -> stringResource(R.string.apps_state_suspended)

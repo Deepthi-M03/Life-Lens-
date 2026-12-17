@@ -103,6 +103,20 @@ class PolicyRepositoryTest {
     }
 
     @Test
+    fun `reconcile skips an uninstalled restricted app without auditing a failure`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        controller.installed -= GAME
+        controller.suspended -= GAME
+
+        val report = repository.reconcile()
+
+        assertEquals(ReconcileReport.Done(checked = 1, reapplied = 0, failed = 0, notInstalled = 1), report)
+        assertEquals(listOf("SUSPEND" to "APPLIED"), audit().map { it.action to it.outcome })
+        // Policy kept so the restriction returns if the app is reinstalled.
+        assertEquals(setOf(GAME), repository.observeRestrictedPackages().first())
+    }
+
+    @Test
     fun `reconcile does nothing when not device owner`() = runTest(dispatcher) {
         controller.deviceOwner = false
         assertEquals(ReconcileReport.NotDeviceOwner, repository.reconcile())

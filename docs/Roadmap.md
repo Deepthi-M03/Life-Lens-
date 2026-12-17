@@ -3,7 +3,7 @@
 Each milestone lists what is **verified** (with how) and what is **not**. Nothing is called done
 without evidence.
 
-## Milestone 1: Device Owner foundation (in progress, branch `feature/native-android-foundation`)
+## Milestone 1: Device Owner foundation (in progress, integrated on `integration/native-android-foundation`)
 
 | Item | Status | Evidence |
 |---|---|---|
@@ -13,13 +13,16 @@ without evidence.
 | App inventory, Usage access check | Unit-tested (Robolectric) | |
 | Room `app_policy`, `audit_log` | Unit-tested (Robolectric) | |
 | `PolicyRepository` (store only after OS confirms; audit; reconcile) | Unit-tested | |
+| Reconcile on the real OS | **Verified on emulator** | Suspension lifted → LifeLens cold start → `suspended=true`, log `checked=1 reapplied=1 failed=0` |
+| Shell cannot lift a Device Owner suspension | **Verified on emulator** | `adb shell pm unsuspend` left `suspended=true` (suspending package `android`) |
+| Release build with R8 | Builds | `assembleRelease` succeeds (unsigned); never installed or run |
 | Compose UI: Status / Apps / Audit | **Verified on emulator** | Screenshots in `docs/evidence/milestone-1/` |
 | Unit tests (all modules) | 20 / 20 passing | `gradlew testDebugUnitTest` (JUnit XML) |
 | Device Owner via adb on a wiped emulator | **Verified** | `dpm list-owners`: `...LifeLensDeviceAdminReceiver,DeviceOwner` |
 | Real suspension, end to end through the UI | **Verified** | `dumpsys package` → `suspended=true`; launching the app opens `ActionDisabledByAdminDialog`, app process not started |
 | Survives reboot (Device Owner, suspension, policy, audit log) | **Verified** | Rebooted emulator; all four still present |
 | Backend `/health` | Tested (pytest, ruff) | |
-| CI (GitHub Actions) | Not started | |
+| CI (GitHub Actions) | Workflows written, not yet run | `.github/workflows/android.yml`, `backend.yml` |
 
 Known gaps, by design in M1: no parent PIN (anyone holding the device can toggle restrictions),
 no hardening user restrictions, no camera/AI, emulator only (API 36 `google_apis` x86_64 image).
@@ -30,7 +33,14 @@ Findings from the emulator run:
 * Right after a cold boot, `dpm set-device-owner` can be refused with "already some accounts"
   even though the device has 0 accounts; a retry ~1 minute later succeeded.
   `provision-emulator.ps1` now retries, but that retry loop itself has not yet run end to end.
-* Not tested: physical devices, OEM builds, minSdk 29–35 devices, QR provisioning.
+* Not tested: physical devices, OEM builds, minSdk 29–35 devices, QR provisioning, whether
+  Android blocks uninstalling or clearing data of the active Device Owner.
+
+Hardening after the M1 audit: startup reconcile can no longer crash the app (scope exception
+handler; controller reports any `RuntimeException` as `Failed`); uninstalled restricted apps are
+skipped by reconcile instead of being audited as failures; an already-suspended protected app can
+be unsuspended from the UI; the instrumented test restores the target's previous state; the
+provisioning script refuses non-emulator devices unless `-AllowPhysicalDevice` is passed.
 
 ## Milestone 2: Secure the controls
 Parent PIN (Argon2/PBKDF2 hash, Android Keystore), hardening user restrictions in release builds

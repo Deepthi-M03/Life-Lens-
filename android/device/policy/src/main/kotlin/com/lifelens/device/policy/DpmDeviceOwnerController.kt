@@ -46,10 +46,9 @@ class DpmDeviceOwnerController(
             val applied = candidates.toSet() - notChanged
             LifeLensLog.i(TAG, "setSuspended($suspended): applied=$applied rejected=$rejected")
             SuspensionOutcome.Completed(applied = applied, rejected = rejected)
-        } catch (e: SecurityException) {
-            LifeLensLog.e(TAG, "setPackagesSuspended threw", e)
-            SuspensionOutcome.Failed(e)
-        } catch (e: IllegalArgumentException) {
+        } catch (e: RuntimeException) {
+            // SecurityException, IllegalArgumentException, or a system-server failure surfaced
+            // as another RuntimeException: report it to the caller instead of crashing.
             LifeLensLog.e(TAG, "setPackagesSuspended threw", e)
             SuspensionOutcome.Failed(e)
         }
@@ -61,9 +60,9 @@ class DpmDeviceOwnerController(
             if (dpm.isPackageSuspended(admin, packageName)) SuspensionState.Suspended else SuspensionState.NotSuspended
         } catch (e: PackageManager.NameNotFoundException) {
             SuspensionState.NotInstalled
-        } catch (e: SecurityException) {
+        } catch (e: RuntimeException) {
             LifeLensLog.e(TAG, "isPackageSuspended threw", e)
-            SuspensionState.Unknown(e.message ?: "SecurityException")
+            SuspensionState.Unknown(e.message ?: e.javaClass.simpleName)
         }
     }
 

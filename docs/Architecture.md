@@ -54,7 +54,7 @@
 | Child toggles restrictions in LifeLens | **Open** | Parent PIN + Keystore (M2) |
 | Safe mode / factory reset / USB debugging bypass | **Open** | `DISALLOW_SAFE_BOOT`, `DISALLOW_FACTORY_RESET`, `DISALLOW_DEBUGGING_FEATURES` in release (M2) |
 | Bug suspends critical apps → device lockout | Mitigated | Never-suspend list; testOnly debug builds removable via adb |
-| Uninstalling LifeLens | Mitigated by OS | Android blocks uninstalling the active Device Owner |
+| Uninstalling LifeLens | Expected to be blocked by OS (**not yet verified**) | Android is documented to block uninstalling the active Device Owner; to be tested on a disposable emulator |
 | Policy data tampering via backup | Mitigated | `allowBackup=false` |
 | Photo/screen spoofing of the age check | N/A in M1 | Active liveness challenges (M3); still not foolproof |
 | Adult verifies, child then uses device | N/A in M1 | Time-limited unlock windows, re-verification (M5) |

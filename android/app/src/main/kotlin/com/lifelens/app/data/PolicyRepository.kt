@@ -29,7 +29,8 @@ sealed interface RestrictionResult {
 
 sealed interface ReconcileReport {
     data object NotDeviceOwner : ReconcileReport
-    data class Done(val checked: Int, val reapplied: Int, val failed: Int) : ReconcileReport
+    /** [notInstalled]: restricted apps that are currently uninstalled; skipped, not failures. */
+    data class Done(val checked: Int, val reapplied: Int, val failed: Int, val notInstalled: Int = 0) : ReconcileReport
 }
 
 /**
@@ -91,7 +92,11 @@ class PolicyRepository @Inject constructor(
             }
         }
 
-    /** Re-applies suspension for every stored restriction the OS no longer reports as suspended. */
+    /**
+     * Re-applies suspension for every stored restriction the OS no longer reports as suspended.
+     * A restricted app that is currently uninstalled is skipped (the policy is kept so the
+     * restriction can return if the app is reinstalled) and is not audited as a failure.
+     */
     suspend fun reconcile(): ReconcileReport = withContext(io) {
         mutex.withLock {
             if (!controller.isDeviceOwner()) {
@@ -101,9 +106,14 @@ class PolicyRepository @Inject constructor(
             val restricted = policyDao.restricted()
             var reapplied = 0
             var failed = 0
+            var notInstalled = 0
             for (policy in restricted) {
                 val pkg = policy.packageName
-                if (controller.suspensionState(pkg) == SuspensionState.Suspended) continue
+                when (controller.suspensionState(pkg)) {
+                    SuspensionState.Suspended -> continue
+                    SuspensionState.NotInstalled -> { notInstalled++; continue }
+                    else -> Unit
+                }
                 val outcome = controller.setSuspended(listOf(pkg), suspended = true)
                 if (outcome is SuspensionOutcome.Completed && pkg in outcome.applied) {
                     reapplied++
@@ -113,8 +123,16 @@ class PolicyRepository @Inject constructor(
                     audit(ACTION_RECONCILE, pkg, OUTCOME_FAILED, outcome.toString())
                 }
             }
-            LifeLensLog.i(TAG, "Reconcile: checked=${restricted.size} reapplied=$reapplied failed=$failed")
-            ReconcileReport.Done(checked = restricted.size, reapplied = reapplied, failed = failed)
+            LifeLensLog.i(
+                TAG,
+                "Reconcile: checked=${restricted.size} reapplied=$reapplied failed=$failed notInstalled=$notInstalled",
+            )
+            ReconcileReport.Done(
+                checked = restricted.size,
+                reapplied = reapplied,
+                failed = failed,
+                notInstalled = notInstalled,
+            )
         }
     }
 
