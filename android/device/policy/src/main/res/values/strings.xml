@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lifelens_device_admin_label">LifeLens device policy</string>
+    <string name="lifelens_device_admin_description">Lets LifeLens restrict access to apps on this device.</string>
+</resources>

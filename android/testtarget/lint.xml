@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- :testtarget is a never-shipped test fixture; these product-quality checks do not apply. -->
+<lint>
+    <issue id="DataExtractionRules" severity="ignore" />
+    <issue id="MissingApplicationIcon" severity="ignore" />
+    <issue id="SetTextI18n" severity="ignore" />
+</lint>

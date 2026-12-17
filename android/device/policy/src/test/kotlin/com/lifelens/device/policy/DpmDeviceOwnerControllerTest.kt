@@ -1,0 +1,104 @@
+package com.lifelens.device.policy
+
+import android.app.Application
+import android.app.admin.DevicePolicyManager
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * Exercises the controller's decision logic against Robolectric's DevicePolicyManager shadow.
+ * This does NOT prove real OS behaviour; that is covered by the instrumented test in :app
+ * running on a Device Owner emulator.
+ */
+@RunWith(RobolectricTestRunner::class)
+class DpmDeviceOwnerControllerTest {
+
+    private lateinit var app: Application
+    private lateinit var controller: DpmDeviceOwnerController
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        install(TARGET)
+        install(PROTECTED)
+        controller = DpmDeviceOwnerController(app) { setOf(PROTECTED) }
+    }
+
+    @Test
+    fun `not device owner - nothing is attempted`() {
+        assertFalse(controller.isDeviceOwner())
+
+        val outcome = controller.setSuspended(listOf(TARGET), suspended = true)
+
+        assertEquals(SuspensionOutcome.NotDeviceOwner, outcome)
+        assertTrue(controller.suspensionState(TARGET) is SuspensionState.Unknown)
+    }
+
+    @Test
+    fun `device owner - suspend then unsuspend round trip`() {
+        makeDeviceOwner()
+
+        val suspend = controller.setSuspended(listOf(TARGET), suspended = true)
+        assertEquals(SuspensionOutcome.Completed(setOf(TARGET), emptyMap()), suspend)
+        assertEquals(SuspensionState.Suspended, controller.suspensionState(TARGET))
+
+        val unsuspend = controller.setSuspended(listOf(TARGET), suspended = false)
+        assertEquals(SuspensionOutcome.Completed(setOf(TARGET), emptyMap()), unsuspend)
+        assertEquals(SuspensionState.NotSuspended, controller.suspensionState(TARGET))
+    }
+
+    @Test
+    fun `protected packages are refused when suspending`() {
+        makeDeviceOwner()
+
+        val outcome = controller.setSuspended(listOf(PROTECTED, TARGET), suspended = true)
+
+        assertEquals(
+            SuspensionOutcome.Completed(
+                applied = setOf(TARGET),
+                rejected = mapOf(PROTECTED to RejectionReason.PROTECTED_PACKAGE),
+            ),
+            outcome,
+        )
+        assertEquals(SuspensionState.NotSuspended, controller.suspensionState(PROTECTED))
+    }
+
+    @Test
+    fun `missing packages are reported as not installed`() {
+        makeDeviceOwner()
+
+        val outcome = controller.setSuspended(listOf("com.example.missing"), suspended = true)
+
+        assertEquals(
+            SuspensionOutcome.Completed(emptySet(), mapOf("com.example.missing" to RejectionReason.NOT_INSTALLED)),
+            outcome,
+        )
+    }
+
+    private fun makeDeviceOwner() {
+        val dpm = app.getSystemService(DevicePolicyManager::class.java)
+        shadowOf(dpm).setDeviceOwner(LifeLensDeviceAdminReceiver.componentName(app))
+    }
+
+    private fun install(packageName: String) {
+        val info = PackageInfo().apply {
+            this.packageName = packageName
+            applicationInfo = ApplicationInfo().apply { this.packageName = packageName }
+        }
+        shadowOf(app.packageManager).installPackage(info)
+    }
+
+    private companion object {
+        const val TARGET = "com.example.target"
+        const val PROTECTED = "com.example.launcher"
+    }
+}
