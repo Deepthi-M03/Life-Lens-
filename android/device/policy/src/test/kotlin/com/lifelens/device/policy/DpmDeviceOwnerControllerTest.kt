@@ -84,6 +84,26 @@ class DpmDeviceOwnerControllerTest {
         )
     }
 
+    @Test
+    fun `clearing device owner when not device owner does nothing`() {
+        assertEquals(OwnerRemoval.NotDeviceOwner, controller.clearDeviceOwner())
+    }
+
+    /**
+     * Robolectric's clearDeviceOwnerApp is a no-op, which is exactly the case to guard: the call
+     * returns normally but Android still reports Device Owner. That must be reported as a failure,
+     * never as success. (The success path needs a real device.)
+     */
+    @Test
+    fun `a removal that Android did not apply is reported as failed`() {
+        makeDeviceOwner()
+
+        val result = controller.clearDeviceOwner()
+
+        assertEquals(OwnerRemoval.Failed("still Device Owner after clearDeviceOwnerApp"), result)
+        assertTrue(controller.isDeviceOwner())
+    }
+
     private fun makeDeviceOwner() {
         val dpm = app.getSystemService(DevicePolicyManager::class.java)
         shadowOf(dpm).setDeviceOwner(LifeLensDeviceAdminReceiver.componentName(app))

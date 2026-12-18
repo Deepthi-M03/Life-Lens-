@@ -56,6 +56,11 @@ fun AppsScreen(viewModel: AppsViewModel = hiltViewModel()) {
                 Text(stringResource(R.string.apps_not_device_owner), Modifier.padding(12.dp))
             }
         }
+        if (state.isDeviceOwner && !state.unlocked) {
+            Card(Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.apps_locked), Modifier.padding(12.dp))
+            }
+        }
         state.message?.let {
             Text(it.text(), Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
         }
@@ -68,7 +73,7 @@ fun AppsScreen(viewModel: AppsViewModel = hiltViewModel()) {
                     row = row,
                     // A protected app can't be suspended, but if Android reports it suspended
                     // (e.g. before it became protected) the switch stays usable to lift it.
-                    enabled = state.isDeviceOwner && state.busyPackage == null &&
+                    enabled = state.isDeviceOwner && state.unlocked && state.busyPackage == null &&
                         (!row.isProtected || row.osState == SuspensionState.Suspended),
                     busy = state.busyPackage == row.packageName,
                     onToggle = { viewModel.setRestricted(row, it) },

@@ -25,9 +25,12 @@ fun UserMessage.text(): String = when (this) {
         }
         RestrictionResult.NotDeviceOwner -> stringResource(R.string.result_not_device_owner)
         is RestrictionResult.Failed -> stringResource(R.string.result_failed, result.message)
+        RestrictionResult.AuthRequired -> stringResource(R.string.result_auth_required)
+        RestrictionResult.RecoveryInProgress -> stringResource(R.string.result_recovery_in_progress)
     }
     is UserMessage.Reconciled -> when (val r = report) {
         ReconcileReport.NotDeviceOwner -> stringResource(R.string.result_not_device_owner)
+        ReconcileReport.RecoveryInProgress -> stringResource(R.string.result_recovery_in_progress)
         is ReconcileReport.Done -> stringResource(R.string.result_reconciled, r.checked, r.reapplied, r.failed)
     }
 }

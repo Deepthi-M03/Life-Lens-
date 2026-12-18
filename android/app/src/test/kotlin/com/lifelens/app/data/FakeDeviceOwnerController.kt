@@ -1,6 +1,7 @@
 package com.lifelens.app.data
 
 import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.OwnerRemoval
 import com.lifelens.device.policy.RejectionReason
 import com.lifelens.device.policy.SuspensionOutcome
 import com.lifelens.device.policy.SuspensionState
@@ -16,10 +17,18 @@ class FakeDeviceOwnerController(
 
     val suspended = mutableSetOf<String>()
 
+    /** Every setSuspended call, in order, so tests can assert nothing reached the "OS". */
+    val calls = mutableListOf<Pair<Collection<String>, Boolean>>()
+
+    /** Simulates the process dying inside the OS call (the exception escapes). */
+    var crashInsideCall: RuntimeException? = null
+
     override fun isDeviceOwner() = deviceOwner
     override fun protectedPackages() = protected
 
     override fun setSuspended(packageNames: Collection<String>, suspended: Boolean): SuspensionOutcome {
+        calls += packageNames.toList() to suspended
+        crashInsideCall?.let { throw it }
         if (!deviceOwner) return SuspensionOutcome.NotDeviceOwner
         throwOnSuspend?.let { return SuspensionOutcome.Failed(it) }
         val applied = mutableSetOf<String>()
@@ -36,6 +45,18 @@ class FakeDeviceOwnerController(
             }
         }
         return SuspensionOutcome.Completed(applied, rejected)
+    }
+
+    /** When set, clearDeviceOwner fails with this message and LifeLens stays Device Owner. */
+    var refuseOwnerRemoval: String? = null
+    var ownerRemovalCalls = 0
+
+    override fun clearDeviceOwner(): OwnerRemoval {
+        ownerRemovalCalls++
+        if (!deviceOwner) return OwnerRemoval.NotDeviceOwner
+        refuseOwnerRemoval?.let { return OwnerRemoval.Failed(it) }
+        deviceOwner = false
+        return OwnerRemoval.Removed
     }
 
     override fun suspensionState(packageName: String): SuspensionState = when {

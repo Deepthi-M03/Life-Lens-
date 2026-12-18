@@ -2,9 +2,16 @@
 
 ## On-device (Room, `android/core/database`)
 
-Schema version 1. The exported schema JSON is in `android/core/database/schemas/` and is committed.
+Schema version 2 (Milestone 2). The exported schema JSON for every version is in
+`android/core/database/schemas/` and is committed.
 There is **no destructive-migration fallback**: every schema change needs an explicit, tested
 `Migration`, because silently losing `app_policy` would silently drop restrictions.
+
+| Migration | Change | Tested |
+|---|---|---|
+| 1 → 2 | Adds `suspension_ledger` and `recovery_state`; existing tables untouched | `DatabaseMigrationTest` (builds a real v1 file from `1.json`, checks Room's v2 validation and data); real upgrade on the emulator kept all rows |
+
+API 29 ships SQLite 3.22, which has no `UPSERT`: DAO code uses `INSERT OR IGNORE` + `UPDATE`.
 
 ### `app_policy`
 
@@ -23,10 +30,35 @@ Append-only. Index on `timestampMillis`.
 |---|---|---|
 | `id` | INTEGER PK autoincrement | |
 | `timestampMillis` | INTEGER | |
-| `action` | TEXT | `SUSPEND`, `UNSUSPEND`, `RECONCILE` |
+| `action` | TEXT | `SUSPEND`, `UNSUSPEND`, `RECONCILE`, `RECOVERY` |
 | `packageName` | TEXT NULL | |
-| `outcome` | TEXT | `APPLIED`, `REJECTED`, `NOT_DEVICE_OWNER`, `FAILED` |
+| `outcome` | TEXT | `APPLIED`, `REJECTED`, `NOT_DEVICE_OWNER`, `FAILED`, `AUTH_REQUIRED`, `RECOVERY_IN_PROGRESS`; for `RECOVERY`: `NOT_AUTHORIZED`, `STARTED`, `RESUMED`, `APPS_STILL_RESTRICTED`, `OWNER_NOT_REMOVED`, `COMPLETED` |
 | `detail` | TEXT NULL | Rejection reason or error message |
+
+### `suspension_ledger` (v2)
+
+Every package LifeLens has tried to suspend, written **before** the OS call, so recovery can find
+it even if the app died during the call. Cleared when recovery completes.
+
+| Column | Type | Notes |
+|---|---|---|
+| `packageName` | TEXT PK | |
+| `firstAttemptAtMillis` | INTEGER | Kept on later attempts |
+| `lastAttemptAtMillis` | INTEGER | |
+
+### `recovery_state` (v2)
+
+At most one row (`id = 0`). While `phase = IN_PROGRESS`, nothing can be suspended and startup
+reconcile is skipped.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER PK | Always 0 |
+| `phase` | TEXT | `IN_PROGRESS` or `COMPLETED`, stored by name; an unknown name fails loudly |
+| `startedAtMillis`, `updatedAtMillis` | INTEGER | |
+| `detail` | TEXT NULL | Short human-readable reason |
+
+Parent PIN data is **not** in this database: see [Privacy](Privacy.md).
 
 **Never stored:** images, face crops, embeddings, or age estimates linked to a person.
 

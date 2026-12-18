@@ -41,6 +41,7 @@ android {
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:database"))
+    implementation(project(":core:security"))
     implementation(project(":device:policy"))
     implementation(project(":device:inventory"))
 

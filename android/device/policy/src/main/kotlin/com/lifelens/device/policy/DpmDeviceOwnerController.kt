@@ -66,6 +66,31 @@ class DpmDeviceOwnerController(
         }
     }
 
+    override fun clearDeviceOwner(): OwnerRemoval {
+        if (!isDeviceOwner()) return OwnerRemoval.NotDeviceOwner
+        try {
+            // Deprecated since API 26 but still the only way for the Device Owner to remove itself.
+            @Suppress("DEPRECATION")
+            dpm.clearDeviceOwnerApp(appContext.packageName)
+        } catch (e: RuntimeException) {
+            LifeLensLog.e(TAG, "clearDeviceOwnerApp threw", e)
+            return OwnerRemoval.Failed(e.message ?: e.javaClass.simpleName)
+        }
+        if (isDeviceOwner()) {
+            LifeLensLog.e(TAG, "clearDeviceOwnerApp returned but LifeLens is still Device Owner")
+            return OwnerRemoval.Failed("still Device Owner after clearDeviceOwnerApp")
+        }
+        // Normally removed together with Device Owner; if the admin is still active, the app
+        // could not be uninstalled, so deactivate it too.
+        try {
+            if (dpm.isAdminActive(admin)) dpm.removeActiveAdmin(admin)
+        } catch (e: RuntimeException) {
+            LifeLensLog.w(TAG, "removeActiveAdmin after clearing Device Owner threw: ${e.message}")
+        }
+        LifeLensLog.i(TAG, "Device Owner cleared")
+        return OwnerRemoval.Removed
+    }
+
     private fun isInstalled(packageName: String): Boolean = try {
         pm.getApplicationInfo(packageName, 0)
         true

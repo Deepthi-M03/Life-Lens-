@@ -6,6 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.lifelens.core.common.time.Clock
 import com.lifelens.core.database.AuditLogEntity
 import com.lifelens.core.database.LifeLensDatabase
+import com.lifelens.core.database.RecoveryPhase
+import com.lifelens.core.database.RecoveryStateEntity
+import com.lifelens.core.database.SuspensionLedgerEntity
+import com.lifelens.core.security.session.ParentSessionGate
 import com.lifelens.device.policy.RejectionReason
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -27,13 +31,26 @@ class PolicyRepositoryTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var repository: PolicyRepository
 
+    /** The parent session as the repository sees it. Active by default; tests turn it off. */
+    private var sessionActive = true
+
     @Before
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), LifeLensDatabase::class.java)
             .allowMainThreadQueries()
             .build()
         controller = FakeDeviceOwnerController(installed = mutableSetOf(GAME, LAUNCHER), protected = setOf(LAUNCHER))
-        repository = PolicyRepository(controller, db.appPolicyDao(), db.auditLogDao(), Clock { 1_000L }, dispatcher)
+        repository = PolicyRepository(
+            controller = controller,
+            policyDao = db.appPolicyDao(),
+            auditDao = db.auditLogDao(),
+            ledgerDao = db.suspensionLedgerDao(),
+            recoveryDao = db.recoveryStateDao(),
+            sessionGate = ParentSessionGate { sessionActive },
+            clock = Clock { 1_000L },
+            lock = PolicyLock(),
+            io = dispatcher,
+        )
     }
 
     @After
@@ -120,6 +137,109 @@ class PolicyRepositoryTest {
     fun `reconcile does nothing when not device owner`() = runTest(dispatcher) {
         controller.deviceOwner = false
         assertEquals(ReconcileReport.NotDeviceOwner, repository.reconcile())
+    }
+
+    // --- Milestone 2: authentication at the policy boundary ----------------------------------
+
+    @Test
+    fun `no parent session - nothing reaches the OS, nothing is stored, the attempt is audited`() = runTest(dispatcher) {
+        sessionActive = false
+
+        assertEquals(RestrictionResult.AuthRequired, repository.setRestricted(GAME, restricted = true))
+
+        assertEquals(emptyList<Any>(), controller.calls)
+        assertFalse(GAME in controller.suspended)
+        assertEquals(emptySet<String>(), repository.observeRestrictedPackages().first())
+        assertEquals(emptyList<SuspensionLedgerEntity>(), db.suspensionLedgerDao().all())
+        assertEquals(listOf("SUSPEND" to "AUTH_REQUIRED"), audit().map { it.action to it.outcome })
+    }
+
+    @Test
+    fun `no parent session - lifting a restriction is refused too`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        sessionActive = false
+        controller.calls.clear()
+
+        assertEquals(RestrictionResult.AuthRequired, repository.setRestricted(GAME, restricted = false))
+
+        assertEquals(emptyList<Any>(), controller.calls)
+        assertTrue(GAME in controller.suspended)
+        assertEquals(setOf(GAME), repository.observeRestrictedPackages().first())
+    }
+
+    @Test
+    fun `a session that ends is honoured on the very next call`() = runTest(dispatcher) {
+        assertEquals(RestrictionResult.Applied, repository.setRestricted(GAME, restricted = true))
+        sessionActive = false
+        assertEquals(RestrictionResult.AuthRequired, repository.setRestricted(GAME, restricted = false))
+    }
+
+    @Test
+    fun `ledger is written before the OS call, so a crash inside the call still leaves a record`() = runTest(dispatcher) {
+        controller.crashInsideCall = IllegalStateException("process killed")
+
+        try {
+            repository.setRestricted(GAME, restricted = true)
+        } catch (e: IllegalStateException) {
+            // expected: the "process" died inside the OS call
+        }
+
+        assertEquals(listOf(GAME), db.suspensionLedgerDao().all().map { it.packageName })
+        assertEquals(listOf(listOf(GAME) to true), controller.calls)
+    }
+
+    @Test
+    fun `failed and rejected suspensions are still in the ledger, lifting adds nothing`() = runTest(dispatcher) {
+        repository.setRestricted(LAUNCHER, restricted = true) // protected → rejected
+        controller.throwOnSuspend = SecurityException("boom")
+        repository.setRestricted(GAME, restricted = true) // failed
+        controller.throwOnSuspend = null
+        repository.setRestricted("com.example.other", restricted = false) // unsuspend: no ledger entry
+
+        assertEquals(listOf(GAME, LAUNCHER), db.suspensionLedgerDao().all().map { it.packageName })
+    }
+
+    @Test
+    fun `startup reconcile needs no session (M1 behaviour kept)`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        sessionActive = false
+        controller.suspended.clear()
+
+        assertEquals(ReconcileReport.Done(checked = 1, reapplied = 1, failed = 0), repository.reconcile())
+        assertTrue(GAME in controller.suspended)
+    }
+
+    @Test
+    fun `reconcile records what it re-suspends in the ledger`() = runTest(dispatcher) {
+        db.appPolicyDao().upsert(com.lifelens.core.database.AppPolicyEntity(GAME, restricted = true, updatedAtMillis = 1))
+
+        repository.reconcile()
+
+        assertEquals(listOf(GAME), db.suspensionLedgerDao().all().map { it.packageName })
+    }
+
+    @Test
+    fun `during recovery nothing is suspended or re-suspended`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        db.recoveryStateDao().upsert(RecoveryStateEntity(phase = RecoveryPhase.IN_PROGRESS, startedAtMillis = 1, updatedAtMillis = 1))
+        controller.suspended.clear()
+        controller.calls.clear()
+
+        assertEquals(ReconcileReport.RecoveryInProgress, repository.reconcile())
+        assertEquals(RestrictionResult.RecoveryInProgress, repository.setRestricted("com.example.game", restricted = true))
+
+        assertEquals(emptyList<Any>(), controller.calls)
+        assertFalse(GAME in controller.suspended)
+        assertEquals("RECOVERY_IN_PROGRESS", audit().first().outcome)
+    }
+
+    @Test
+    fun `a completed recovery does not block reconcile`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        db.recoveryStateDao().upsert(RecoveryStateEntity(phase = RecoveryPhase.COMPLETED, startedAtMillis = 1, updatedAtMillis = 2))
+        controller.suspended.clear()
+
+        assertEquals(ReconcileReport.Done(checked = 1, reapplied = 1, failed = 0), repository.reconcile())
     }
 
     private suspend fun audit(): List<AuditLogEntity> = db.auditLogDao().observeRecent(100).first()

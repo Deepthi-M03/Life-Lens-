@@ -8,7 +8,8 @@ import com.lifelens.app.ui.UserMessage
 import com.lifelens.device.inventory.AppInventory
 import com.lifelens.device.inventory.InstalledApp
 import com.lifelens.device.inventory.UsageStatsReader
-import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.core.security.session.ParentSessionGate
+import com.lifelens.device.policy.DeviceOwnerStatus
 import com.lifelens.device.policy.SuspensionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,6 +39,8 @@ data class AppRow(
 data class AppsUiState(
     val loading: Boolean = true,
     val isDeviceOwner: Boolean = false,
+    /** A parent session is active, so restrictions can be changed. */
+    val unlocked: Boolean = false,
     val rows: List<AppRow> = emptyList(),
     val busyPackage: String? = null,
     val message: UserMessage? = null,
@@ -45,6 +48,7 @@ data class AppsUiState(
 
 private data class DeviceSnapshot(
     val isDeviceOwner: Boolean,
+    val unlocked: Boolean,
     val apps: List<InstalledApp>,
     val protected: Set<String>,
     val osStates: Map<String, SuspensionState>,
@@ -56,9 +60,10 @@ private data class Transient(val busyPackage: String? = null, val message: UserM
 @HiltViewModel
 class AppsViewModel @Inject constructor(
     private val inventory: AppInventory,
-    private val controller: DeviceOwnerController,
+    private val deviceStatus: DeviceOwnerStatus,
     private val usageReader: UsageStatsReader,
     private val repository: PolicyRepository,
+    private val sessionGate: ParentSessionGate,
     @param:IoDispatcher private val io: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -76,6 +81,7 @@ class AppsViewModel @Inject constructor(
             AppsUiState(
                 loading = false,
                 isDeviceOwner = snap.isDeviceOwner,
+                unlocked = snap.unlocked,
                 rows = snap.apps.map { app ->
                     AppRow(
                         packageName = app.packageName,
@@ -98,10 +104,11 @@ class AppsViewModel @Inject constructor(
             snapshot.value = withContext(io) {
                 val apps = inventory.launchableApps()
                 DeviceSnapshot(
-                    isDeviceOwner = controller.isDeviceOwner(),
+                    isDeviceOwner = deviceStatus.isDeviceOwner(),
+                    unlocked = sessionGate.isActive(),
                     apps = apps,
-                    protected = controller.protectedPackages(),
-                    osStates = apps.associate { it.packageName to controller.suspensionState(it.packageName) },
+                    protected = deviceStatus.protectedPackages(),
+                    osStates = apps.associate { it.packageName to deviceStatus.suspensionState(it.packageName) },
                     usage = usageReader.foregroundTimeLast24h(),
                 )
             }
@@ -114,8 +121,8 @@ class AppsViewModel @Inject constructor(
             transient.update { it.copy(busyPackage = row.packageName) }
             val result = repository.setRestricted(row.packageName, restricted)
             // Always re-read from the OS so the UI shows what Android reports, not what we asked for.
-            val newState = withContext(io) { controller.suspensionState(row.packageName) }
-            snapshot.update { snap -> snap?.copy(osStates = snap.osStates + (row.packageName to newState)) }
+            val newState = withContext(io) { deviceStatus.suspensionState(row.packageName) }
+            snapshot.update { snap -> snap?.copy(unlocked = sessionGate.isActive(), osStates = snap.osStates + (row.packageName to newState)) }
             transient.value = Transient(busyPackage = null, message = UserMessage.Restriction(row.label, restricted, result))
         }
     }

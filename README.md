@@ -19,6 +19,7 @@ LifeLens is an AI-powered mobile application that uses facial recognition to det
  -> FastAPI backend skeleton in `backend/`
  -> Age is estimated as an age group on the device; LifeLens does not identify people or store face templates (see `docs/adr/0004-privacy-and-on-device-inference.md`). Camera and AI work start in Milestone 3.
  -> Status, verified results and known gaps: `docs/Roadmap.md`; setup: `docs/Provisioning.md`
+-> Parent PIN, data and recovery: `docs/Privacy.md`, `docs/ThreatModel.md`, `docs/RecoveryRunbook.md`
 **Future Scope**
  -> Improve accuracy of age detection
  -> Add advanced parental control settings

@@ -48,7 +48,8 @@ drop Device Owner. The script installs the APKs and runs `am instrument` directl
 | Build | How |
 |---|---|
 | Debug (`android:testOnly="true"`) | `adb shell dpm remove-active-admin <component>` |
-| Release | From inside the app (`clearDeviceOwnerApp`, to be added behind the parent PIN), or factory reset |
+| Any build | In the app: Parent → **Remove LifeLens…** with the PIN or recovery code (lifts every restriction first). See the [recovery runbook](RecoveryRunbook.md). Verified on the emulator with a debug build only |
+| Release | The in-app removal above, or factory reset |
 
 ## Production paths (not yet implemented or tested)
 
@@ -67,6 +68,8 @@ drop Device Owner. The script installs the APKs and runs `am instrument` directl
 |---|---|---|
 | Suspend / unsuspend apps | `setPackagesSuspended` | Used in M1. Android refuses some packages (returned as failures) |
 | Read suspension | `isPackageSuspended` | Used in M1 |
-| Block own uninstall | (implicit) | Expected from Android for the active DO; **not yet verified** |
-| Hardening restrictions | `addUserRestriction` | Planned for M2 (safe boot, factory reset, debugging, add user) |
+| Block own uninstall | (implicit) | Expected from Android for the active DO; **not yet verified** (Settings shows Uninstall enabled; not tapped) |
+| Block clearing own data | (implicit) | **Verified on emulator**: Settings disables Clear storage; `pm clear` is refused |
+| Give up Device Owner | `clearDeviceOwnerApp` | Used by recovery (M2). Deprecated since API 26 but still the only self-removal API. **Verified on emulator** (debug build) |
+| Hardening restrictions | `addUserRestriction` | Moved to Milestone 2.1 (safe boot, factory reset, debugging, add user) |
 | Grant Usage access | n/a | **Not possible**: it is an app-op; the user must enable it in Settings |

@@ -5,6 +5,7 @@
     <string name="tab_status">Status</string>
     <string name="tab_apps">Apps</string>
     <string name="tab_audit">Audit log</string>
+    <string name="tab_parent">Parent</string>
 
     <!-- Status -->
     <string name="status_title">Device status</string>
@@ -30,6 +31,7 @@
     <string name="apps_state_unknown">State unknown</string>
     <string name="apps_state_mismatch">Mismatch: policy says restricted but Android reports not suspended</string>
     <string name="apps_usage_minutes">%1$d min in the last 24 h</string>
+    <string name="apps_locked">Locked. Unlock with the parent PIN in the Parent tab to change restrictions.</string>
     <string name="apps_empty">No launchable apps found.</string>
 
     <!-- Results -->
@@ -40,7 +42,70 @@
     <string name="result_rejected_system">Android refused to change %1$s.</string>
     <string name="result_not_device_owner">Nothing changed: LifeLens is not Device Owner.</string>
     <string name="result_failed">Failed: %1$s</string>
+    <string name="result_auth_required">Nothing changed: enter the parent PIN first.</string>
+    <string name="result_recovery_in_progress">Nothing changed: LifeLens is being removed (recovery in progress).</string>
     <string name="result_reconciled">Restrictions checked: %1$d · re-applied: %2$d · failed: %3$d</string>
+
+    <!-- Parent -->
+    <string name="parent_title">Parent controls</string>
+    <string name="parent_checking">Checking… this takes a moment.</string>
+    <string name="parent_setup_title">Set a parent PIN</string>
+    <string name="parent_setup_help">The PIN is needed to change any restriction. Use 6 to 12 digits; repeated digits (111111) and runs (123456) are not allowed. You will get a recovery code next: keep it somewhere safe, away from this phone.</string>
+    <string name="parent_setup_button">Set PIN</string>
+    <string name="parent_locked">Locked</string>
+    <string name="parent_unlock_button">Unlock</string>
+    <string name="parent_unlocked">Unlocked · %1$s left</string>
+    <string name="parent_lock_button">Lock now</string>
+    <string name="parent_change_open">Change PIN, or reset a forgotten PIN with the recovery code</string>
+    <string name="parent_change_title">Change PIN</string>
+    <string name="parent_change_button">Change PIN</string>
+    <string name="parent_remove_title">Remove LifeLens</string>
+    <string name="parent_remove_help">Lifts every restriction and stops LifeLens managing this phone, so it can be uninstalled. Works with the PIN or the recovery code.</string>
+    <string name="parent_remove_button">Remove LifeLens…</string>
+    <string name="parent_recovery_in_progress">Removal has started: restrictions can no longer be changed. Open “Remove LifeLens” to finish it.</string>
+    <string name="field_pin">PIN</string>
+    <string name="field_current_pin">Current PIN</string>
+    <string name="field_new_pin">New PIN</string>
+    <string name="field_confirm_pin">New PIN again</string>
+    <string name="field_recovery_code">Recovery code</string>
+    <string name="secret_pin">PIN</string>
+    <string name="secret_recovery_code">Recovery code</string>
+    <string name="code_title">Your recovery code</string>
+    <string name="code_help">Write this down and keep it away from this phone. It is the only way to remove LifeLens or reset the PIN if the PIN is forgotten.</string>
+    <string name="code_warning">It is shown only now. LifeLens keeps no readable copy, and screenshots of this screen are blocked.</string>
+    <string name="code_done">I have written it down</string>
+    <string name="pin_mismatch">The two new PINs are different.</string>
+    <string name="pin_too_short">The PIN needs at least 6 digits.</string>
+    <string name="pin_too_long">The PIN can have at most 12 digits.</string>
+    <string name="pin_not_digits">The PIN can only contain digits.</string>
+    <string name="pin_repeated">The PIN can\'t be one digit repeated.</string>
+    <string name="pin_sequence">The PIN can\'t be a run of digits like 123456.</string>
+    <string name="msg_pin_set_up">Parent PIN set.</string>
+    <string name="msg_pin_changed">PIN changed. LifeLens is locked.</string>
+    <string name="msg_unlocked">Unlocked. Restrictions can be changed in the Apps tab.</string>
+    <string name="msg_locked">Locked.</string>
+    <string name="msg_try_again">That took too long. Please try again.</string>
+    <string name="auth_wrong">Wrong %1$s.</string>
+    <string name="auth_wrong_wait">Wrong %1$s. Try again in %2$s.</string>
+    <string name="auth_locked_out">Too many wrong attempts. Try again in %1$s.</string>
+    <string name="auth_not_set_up">No parent PIN has been set up yet.</string>
+    <string name="auth_unavailable_key">The %1$s can\'t be checked: this phone\'s secure key for it was lost. Use the other method (the recovery code still works).</string>
+    <string name="auth_unavailable_corrupt">The stored %1$s is damaged and can\'t be checked. Use the other method.</string>
+    <string name="auth_malformed">That is not a recovery code. Recovery codes have 20 letters and digits, like ABCDE-12345-FGHJK-67890.</string>
+    <string name="duration_seconds">%1$d s</string>
+    <string name="duration_minutes">%1$d min</string>
+    <string name="duration_hours">%1$d h</string>
+
+    <!-- Recovery -->
+    <string name="recovery_back">← Back</string>
+    <string name="recovery_title">Remove LifeLens</string>
+    <string name="recovery_explain">This will:\n1. Lift every restriction LifeLens has made.\n2. Check with Android that no app is still suspended.\n3. Stop LifeLens being Device Owner, so it can be uninstalled in Settings → Apps.\n\nStep 3 can\'t be undone: to use LifeLens again, the phone must be reset to factory settings. If an app stays suspended, LifeLens stops before step 3 and you can try again.</string>
+    <string name="recovery_in_progress">Removal has started and is not finished: %1$s</string>
+    <string name="recovery_confirm">I understand that removing LifeLens can only be undone by resetting the phone.</string>
+    <string name="recovery_button">Lift restrictions and remove LifeLens</string>
+    <string name="recovery_apps_still_restricted">Not finished: these apps are still suspended: %1$s. LifeLens is still Device Owner so it can lift them. Try again.</string>
+    <string name="recovery_owner_kept">Every restriction was lifted, but Android did not remove LifeLens as Device Owner (%1$s). Try again.</string>
+    <string name="recovery_done">Done. Every restriction was lifted and LifeLens no longer manages this phone. You can uninstall it in Settings → Apps.</string>
 
     <!-- Audit -->
     <string name="audit_title">Audit log</string>
