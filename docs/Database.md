@@ -19,7 +19,7 @@ API 29 ships SQLite 3.22, which has no `UPSERT`: DAO code uses `INSERT OR IGNORE
 |---|---|---|
 | `packageName` | TEXT PK | |
 | `restricted` | INTEGER (bool) | Written only after the OS confirmed the suspension |
-| `minimumAgeGroup` | TEXT NULL | Reserved for Milestone 4 |
+| `minimumAgeGroup` | TEXT NULL | Reserved for Milestone 5 (age-group rules) |
 | `updatedAtMillis` | INTEGER | |
 
 ### `audit_log`
@@ -65,4 +65,4 @@ Parent PIN data is **not** in this database: see [Privacy](Privacy.md).
 ## Backend
 
 None in Milestone 1. SQLite for development and PostgreSQL for production are planned with
-policy sync (Milestone 5).
+policy sync (Milestone 6).

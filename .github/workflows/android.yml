@@ -24,6 +24,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # Device Owner tests need a provisioned emulator and run locally via tools/run-device-owner-tests.ps1.
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug --console=plain
+      # Release variant: R8 shrinking and release lint. Unsigned (signing keys never live in CI);
+      # this catches R8 and release-only lint failures, not runtime behaviour.
+      - run: ./gradlew assembleRelease lintRelease --console=plain
       - if: always()
         uses: actions/upload-artifact@v4
         with:

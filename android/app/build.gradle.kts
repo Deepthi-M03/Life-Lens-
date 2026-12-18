@@ -22,7 +22,7 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Release signing is intentionally not configured yet (Milestone 6).
+            // Release signing is intentionally not configured yet (Milestone 3, stage 1).
         }
     }
     compileOptions {

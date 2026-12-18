@@ -2,24 +2,27 @@
 
 **Description**
 
-LifeLens is an AI-powered mobile application that uses facial recognition to detect a user’s age and dynamically controls app access. It ensures age-appropriate usage by displaying only suitable apps while restricting others, improving digital safety and personalized user experience.
+LifeLens is an age-aware parental-control app for Android. It restricts app access with Android's own Device Owner enforcement, controlled by a parent PIN. The goal is for an on-device estimate of the user's broad age group to decide which apps are available, with the parent PIN as the fallback; that part is planned and not built yet. LifeLens does not identify people, and age estimation is not legal age verification.
 
 **Features**
- -> Face detection and recognition
- -> Age estimation using AI
- -> Age-based app restriction system
- -> Child safety and parental control support
- -> Dynamic app display based on user age
+ -> Age-based app restriction enforced by Android (built: parent-controlled restrictions; age rules planned)
+ -> Parent PIN, recovery code and safe removal (built)
+ -> On-device face detection and age-group estimation (planned, Milestones 4-5)
+ -> Dynamic app access based on age group, with time-limited unlocks (planned, Milestone 6)
+ -> Status of every feature: `docs/Features.md`
 **Tech Stack**
- -> React.js
- -> Kotlin (Android Development)
- -> AI/ML for face and age detection
-**Current implementation (Milestone 1)**
+ -> Kotlin, Jetpack Compose (Android app, `android/`)
+ -> FastAPI, Python 3.12 (backend, `backend/`)
+ -> On-device AI/ML for face detection and age-group estimation (planned)
+ -> An Expo (React Native) UI prototype is kept locally in `frontend/`; it is not part of this repository
+**Current implementation (Milestones 1-2)**
  -> Native Android app in `android/` (Kotlin, Jetpack Compose) acting as Device Owner and suspending apps through `DevicePolicyManager`
- -> FastAPI backend skeleton in `backend/`
- -> Age is estimated as an age group on the device; LifeLens does not identify people or store face templates (see `docs/adr/0004-privacy-and-on-device-inference.md`). Camera and AI work start in Milestone 3.
+ -> Parent PIN checked inside the policy layer, recovery code, and verified removal that lifts every restriction first
+ -> FastAPI backend skeleton in `backend/` (`/health` only; the app has no internet access)
+ -> No images or face data are ever stored or uploaded (see `docs/adr/0004-privacy-and-on-device-inference.md`). Camera and AI work start in Milestone 4.
  -> Status, verified results and known gaps: `docs/Roadmap.md`; setup: `docs/Provisioning.md`
--> Parent PIN, data and recovery: `docs/Privacy.md`, `docs/ThreatModel.md`, `docs/RecoveryRunbook.md`
+ -> Parent PIN, data and recovery: `docs/Privacy.md`, `docs/ThreatModel.md`, `docs/RecoveryRunbook.md`
+ -> Goals and flows: `docs/ProblemStatement.md`, `docs/Objectives.md`, `docs/UserFlow.md`, `docs/API.md`
 **Future Scope**
  -> Improve accuracy of age detection
  -> Add advanced parental control settings

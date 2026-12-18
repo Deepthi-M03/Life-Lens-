@@ -9,7 +9,7 @@ import androidx.room.PrimaryKey
 data class AppPolicyEntity(
     @PrimaryKey val packageName: String,
     val restricted: Boolean,
-    /** Placeholder for Milestone 4 (age-group rules). Null = no age rule. */
+    /** Placeholder for Milestone 5 (age-group rules). Null = no age rule. */
     val minimumAgeGroup: String? = null,
     val updatedAtMillis: Long,
 )

@@ -1,0 +1,52 @@
+# Features
+
+Status words: **Verified** = tested on the API 36 emulator with a debug build (see the
+[Roadmap](Roadmap.md) for evidence); **Unit-tested** = covered by JVM tests only; **Built** =
+compiled but not exercised; **Planned** = not built.
+
+## Enforcement
+
+| Feature | Status | Notes |
+|---|---|---|
+| Device Owner via `adb shell dpm set-device-owner` | Verified | See [Provisioning](Provisioning.md) |
+| Restrict (suspend) and unrestrict any launchable app | Verified | Launching it opens Android's own "blocked" dialog (enterprise wording; a parent-friendly message is not added yet) |
+| Never-suspend list (launcher, Settings, dialer, LifeLens, core system packages) | Verified | Resolved on the device at call time |
+| Re-apply stored restrictions on app start | Verified | Only when LifeLens's process starts |
+| `adb shell pm unsuspend` can't lift a LifeLens suspension | Verified | Only the Device Owner can |
+| On-device audit log of every attempt and its real outcome | Verified | Audit log tab |
+| Usage time per app (last 24 h) | Unit-tested | Optional "Usage access"; display only, never used for enforcement |
+| Clear storage blocked for LifeLens while Device Owner | Verified | Provided by Android |
+| Block uninstalling LifeLens while Device Owner | Not verified | Expected from Android; Milestone 3 |
+| Block uninstalling restricted apps; re-restrict reinstalled apps | Planned | Milestone 3 |
+| Hardening restrictions (extra users, safe boot, debugging, keyboards) | Planned | Milestone 3, release builds only |
+| QR / setup-wizard provisioning | Built | Activities exist; flow never run (Milestone 7) |
+
+## Parent controls
+
+| Feature | Status | Notes |
+|---|---|---|
+| Parent PIN (6–12 digits, weak PINs refused), stored only as a hash | Verified | [Privacy](Privacy.md) |
+| One-time recovery code (20 characters) | Verified | Shown once at setup |
+| 5-minute unlock session; locks on leaving the app or "Lock now" | Verified | |
+| Growing wait after wrong guesses, kept across restarts | Unit-tested | 5 free tries, then 30 s up to 1 h |
+| Change PIN, or reset it with the recovery code | Verified | |
+| Screenshots blocked on secret screens | Verified | |
+| Required PIN setup right after provisioning; in-app PIN pad; new recovery code | Planned | Milestone 3 |
+
+## Removal and recovery
+
+| Feature | Status | Notes |
+|---|---|---|
+| "Remove LifeLens": lift every restriction, verify, then give up Device Owner | Verified (debug build) | [Recovery runbook](RecoveryRunbook.md) |
+| Works with the PIN or recovery code, without an unlock session | Verified | |
+| Interrupted removal keeps lifting restrictions after a restart | Unit-tested | Never removes Device Owner without a secret |
+| Removal on a signed release build | Planned | Milestone 3, stage 1 |
+
+## Age-aware access
+
+| Feature | Status | Notes |
+|---|---|---|
+| Camera, on-device face detection, liveness challenge | Planned | Milestone 4 |
+| On-device age-group model with confidence threshold | Planned | Milestone 5 |
+| Time-limited unlock after verification | Planned | Milestone 6 |
+| Policy sync with the backend (no images, no biometrics) | Planned | Milestone 6 |

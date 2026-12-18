@@ -35,7 +35,7 @@ with the wrong JDK fail fast instead of behaving subtly differently.
 | Runtime | Python 3.12 (uv-managed; the system default 3.15 is too new for OpenCV/NumPy wheels) |
 | Framework | FastAPI, Uvicorn, pydantic-settings |
 | CV (M2+) | opencv-python-headless, NumPy |
-| DB (M5+) | SQLAlchemy 2 + Alembic; SQLite for development, PostgreSQL for production |
+| DB (M6+) | SQLAlchemy 2 + Alembic; SQLite for development, PostgreSQL for production |
 | Quality | pytest, httpx, ruff |
 
 ## Planned (not yet added)

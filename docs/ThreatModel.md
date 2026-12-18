@@ -59,14 +59,14 @@ counter: not guessable.
 
 | Gap | Why it matters | Plan |
 |---|---|---|
-| **Factory reset** is allowed | Removes LifeLens completely (and all data on the phone) | `DISALLOW_FACTORY_RESET` and other hardening restrictions were deliberately **not** enabled in M2, so recovery can't be compromised while it is new. Next milestone, release builds only |
+| **Factory reset** is allowed | Removes LifeLens completely (and all data on the phone) | `DISALLOW_FACTORY_RESET` and other hardening restrictions were deliberately **not** enabled in M2, so recovery can't be compromised while it is new. Milestone 3, release builds only, after release-build recovery is proven; factory reset needs a decision |
 | **Safe mode, adding users, developer options** | Not restricted | Same as above |
 | **Debug builds are `testOnly`** | Anyone with ADB can run `dpm remove-active-admin` | Release builds are not `testOnly`; a release build has never been installed or run |
-| **Uninstall** of the active Device Owner | Settings shows Uninstall and Archive as enabled; whether Android refuses them was not tested | Test on emulator (needs approval) |
-| **Release-build recovery** | `clearDeviceOwnerApp` was verified only with a debug (`testOnlyAdmin=true`) build | Test with a signed release build |
-| Physical phones, OEM builds, Android 10–15 | Everything above ran on one API 36 emulator | Milestone 6 |
+| **Uninstall** of the active Device Owner | Settings shows Uninstall and Archive as enabled; whether Android refuses them was not tested | Milestone 3, stage 1 |
+| **Release-build recovery** | `clearDeviceOwnerApp` was verified only with a debug (`testOnlyAdmin=true`) build | Milestone 3, stage 1 |
+| Physical phones, OEM builds, Android 10–15 | Everything above ran on one API 36 emulator | Android 10–15 emulators: Milestone 3, stage 5. Physical phones and OEM builds: Milestone 7 |
 | PIN in a Compose `String` while typing | Can't be wiped from memory | Accepted; cleared from the field after submit |
-| Recovery code lost if Android kills LifeLens while it is on screen | The parent never sees it; a new one is issued only by using the old one | Add "issue a new recovery code" with the PIN |
+| Recovery code lost if Android kills LifeLens while it is on screen | The parent never sees it; a new one is issued only by using the old one | "Issue a new recovery code" with the PIN: Milestone 3, stage 3 |
 | Tampering with `lifelens.db` | Setting the marker to `IN_PROGRESS` makes startup lift restrictions | Needs root or app-sandbox access (out of scope); `allowBackup=false` |
 | Audit log is not tamper-evident | Same | Out of scope |
 | Recovery needs a PIN to exist | If no PIN was ever set, recovery says "not set up" and the first person to set a PIN controls LifeLens | Same as today's trust-on-first-use setup; provisioning should set the PIN immediately |

@@ -57,7 +57,7 @@ drop Device Owner. The script installs the APKs and runs `am instrument` directl
   component, an HTTPS download URL for the APK, and the SHA-256 checksum of the signing
   certificate. On Android 12+ the DPC must handle `GET_PROVISIONING_MODE` and
   `ADMIN_POLICY_COMPLIANCE`. Both activities are declared in `:device:policy`, but the flow has
-  not been run end to end. Planned for Milestone 6.
+  not been run end to end. Planned for Milestone 7.
 * **Zero-touch / Knox Mobile Enrollment**: needs reseller or enterprise enrolment.
 * **Distribution**: Google Play restricts consumer apps that act as a DPC. Plan for sideloading or
   QR distribution unless Google's review is passed.
@@ -71,5 +71,5 @@ drop Device Owner. The script installs the APKs and runs `am instrument` directl
 | Block own uninstall | (implicit) | Expected from Android for the active DO; **not yet verified** (Settings shows Uninstall enabled; not tapped) |
 | Block clearing own data | (implicit) | **Verified on emulator**: Settings disables Clear storage; `pm clear` is refused |
 | Give up Device Owner | `clearDeviceOwnerApp` | Used by recovery (M2). Deprecated since API 26 but still the only self-removal API. **Verified on emulator** (debug build) |
-| Hardening restrictions | `addUserRestriction` | Moved to Milestone 2.1 (safe boot, factory reset, debugging, add user) |
+| Hardening restrictions | `addUserRestriction` | Milestone 3, release builds only (safe boot, debugging, add user; factory reset needs a decision) |
 | Grant Usage access | n/a | **Not possible**: it is an app-op; the user must enable it in Settings |

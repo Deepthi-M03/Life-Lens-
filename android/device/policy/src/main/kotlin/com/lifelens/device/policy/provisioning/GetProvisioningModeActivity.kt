@@ -11,7 +11,7 @@ import com.lifelens.core.common.log.LifeLensLog
  * Android 12+ provisioning step: the setup wizard asks which mode the DPC wants.
  * LifeLens only supports a fully managed device (Device Owner).
  *
- * Status: declared and compiled; not yet exercised end-to-end (needs QR provisioning, Milestone 6).
+ * Status: declared and compiled; not yet exercised end-to-end (needs QR provisioning, Milestone 7).
  */
 class GetProvisioningModeActivity : Activity() {
 
