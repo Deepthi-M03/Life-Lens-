@@ -2,7 +2,9 @@ package com.lifelens.core.database
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -19,6 +21,10 @@ interface AppPolicyDao {
 
     @Upsert
     suspend fun upsert(policy: AppPolicyEntity)
+
+    /** Recovery: drop every stored restriction (rows are kept, age rules untouched). Returns rows changed. */
+    @Query("UPDATE app_policy SET restricted = 0, updatedAtMillis = :nowMillis WHERE restricted = 1")
+    suspend fun clearAllRestrictions(nowMillis: Long): Int
 }
 
 @Dao
@@ -28,4 +34,42 @@ interface AuditLogDao {
 
     @Query("SELECT * FROM audit_log ORDER BY timestampMillis DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<AuditLogEntity>>
+
+    /** Every package ever named in an entry with one of [actions], whatever the outcome. */
+    @Query("SELECT DISTINCT packageName FROM audit_log WHERE packageName IS NOT NULL AND action IN (:actions)")
+    suspend fun packagesWithActions(actions: List<String>): List<String>
+}
+
+@Dao
+interface SuspensionLedgerDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(entry: SuspensionLedgerEntity)
+
+    @Query("UPDATE suspension_ledger SET lastAttemptAtMillis = :nowMillis WHERE packageName = :packageName")
+    suspend fun touch(packageName: String, nowMillis: Long)
+
+    /** Records an attempt to suspend [packageName], keeping the first-attempt time. (No SQL UPSERT: API 29 ships SQLite 3.22.) */
+    @Transaction
+    suspend fun recordAttempt(packageName: String, nowMillis: Long) {
+        insertIfAbsent(SuspensionLedgerEntity(packageName, firstAttemptAtMillis = nowMillis, lastAttemptAtMillis = nowMillis))
+        touch(packageName, nowMillis)
+    }
+
+    @Query("SELECT * FROM suspension_ledger ORDER BY packageName")
+    suspend fun all(): List<SuspensionLedgerEntity>
+
+    @Query("DELETE FROM suspension_ledger")
+    suspend fun clear()
+}
+
+@Dao
+interface RecoveryStateDao {
+    @Query("SELECT * FROM recovery_state WHERE id = ${RecoveryStateEntity.SINGLE_ROW_ID}")
+    suspend fun get(): RecoveryStateEntity?
+
+    @Query("SELECT * FROM recovery_state WHERE id = ${RecoveryStateEntity.SINGLE_ROW_ID}")
+    fun observe(): Flow<RecoveryStateEntity?>
+
+    @Upsert
+    suspend fun upsert(state: RecoveryStateEntity)
 }

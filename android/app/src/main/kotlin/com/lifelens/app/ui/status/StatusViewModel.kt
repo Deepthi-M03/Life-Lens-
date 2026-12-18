@@ -8,7 +8,7 @@ import com.lifelens.app.data.PolicyRepository
 import com.lifelens.app.di.IoDispatcher
 import com.lifelens.app.ui.UserMessage
 import com.lifelens.device.inventory.UsageAccessChecker
-import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.DeviceOwnerStatus
 import com.lifelens.device.policy.LifeLensDeviceAdminReceiver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,7 +31,7 @@ data class StatusUiState(
 
 @HiltViewModel
 class StatusViewModel @Inject constructor(
-    private val controller: DeviceOwnerController,
+    private val deviceStatus: DeviceOwnerStatus,
     private val usageAccess: UsageAccessChecker,
     private val repository: PolicyRepository,
     @param:IoDispatcher private val io: CoroutineDispatcher,
@@ -48,7 +48,7 @@ class StatusViewModel @Inject constructor(
     fun refresh() {
         viewModelScope.launch {
             val snapshot = withContext(io) {
-                Triple(controller.isDeviceOwner(), usageAccess.hasUsageAccess(), controller.protectedPackages().sorted())
+                Triple(deviceStatus.isDeviceOwner(), usageAccess.hasUsageAccess(), deviceStatus.protectedPackages().sorted())
             }
             _state.update {
                 it.copy(

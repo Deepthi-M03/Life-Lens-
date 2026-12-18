@@ -1,0 +1,85 @@
+# Recovery runbook
+
+How to lift every restriction and remove LifeLens from a phone, including when things go wrong.
+Recovery never needs LifeLens to be unlocked first: it checks the PIN or recovery code itself.
+
+> **Removing LifeLens is one-way.** Afterwards LifeLens can't restrict anything. Using it again
+> needs a factory reset and new provisioning (see [Provisioning](Provisioning.md)).
+
+## Normal removal
+
+1. Open LifeLens → **Parent** tab → **Remove LifeLens…**
+2. Choose **PIN** or **Recovery code**, enter it, tick "I understand…", press
+   **Lift restrictions and remove LifeLens**.
+3. Wait for the result (a few seconds while the secret is checked):
+   * **"Done…"**: finished. Every app is usable again and LifeLens is an ordinary app.
+     Uninstall it from Settings → Apps if you want its data gone (not yet tested).
+   * Anything else: see below.
+
+What happens inside, in this order (the audit log shows `RECOVERY · STARTED`, then
+`COMPLETED` or the reason it stopped):
+
+1. A recovery marker is saved. From now on nothing can be restricted again, and the start-up
+   "re-check restrictions" is paused.
+2. Stored restrictions are cleared, then every app LifeLens ever suspended is unsuspended.
+3. Each of those apps is checked with Android.
+4. Only if none is still suspended: LifeLens gives up Device Owner, and Android confirms it.
+
+## When something goes wrong
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "Wrong PIN" / "Wrong recovery code" | Nothing changed | Try again. The first 5 wrong tries are free; from the 6th on, each wrong try is followed by a wait (30 s, growing to 1 h) |
+| "Too many wrong attempts. Try again in …" | That secret is locked for now | Wait, or switch to the **other** method: the PIN and the recovery code have separate counters |
+| "The PIN can't be checked: this phone's secure key for it was lost" | The Keystore key protecting the PIN is gone | Use the **recovery code**. It works for removal, or to set a new PIN (Parent tab → "Change PIN, or reset a forgotten PIN") |
+| "The stored PIN is damaged" | The PIN file is corrupt | Use the recovery code |
+| "That is not a recovery code" | Wrong length or characters (not counted as a try) | Codes look like `ABCDE-12345-FGHJK-67890`; dashes, spaces and case don't matter, and O/I/L are read as 0/1/1 |
+| "No parent PIN has been set up yet" | No PIN exists, so there is nothing to check | Set a PIN in the Parent tab first, then remove |
+| "Not finished: these apps are still suspended: …" | Android didn't lift them; LifeLens is **still Device Owner** on purpose, so it can keep trying | Press the button again. If the same app stays listed, note its name and see "Stuck" below |
+| "Every restriction was lifted, but Android did not remove LifeLens as Device Owner" | Step 4 was refused | Press the button again. If it keeps failing, see "Stuck" below |
+| Phone rebooted or LifeLens crashed during removal | The marker is still "in progress" | Open LifeLens: it lifts restrictions again on its own (it never removes Device Owner by itself). Then run removal again |
+| PIN **and** recovery code both lost | No secret can be checked | Only a factory reset removes LifeLens. **It erases everything on the phone.** |
+
+### Stuck
+
+If removal keeps stopping at the same step:
+
+1. Read the Audit log tab: the latest `RECOVERY` entry says what failed.
+2. Retrying is always safe: each step can run again.
+3. Last resort: **factory reset** (Settings → System → Reset options → Erase all data). This
+   removes LifeLens and all data on the phone. LifeLens does not block factory reset in this
+   milestone.
+
+## Developer checks (ADB)
+
+```powershell
+adb shell dpm list-owners                                         # "no owners" after removal
+adb shell dumpsys package <package> | Select-String suspended=    # suspended=false
+adb shell dumpsys device_policy | Select-String "Enabled Device Admins" -Context 0,3   # empty list
+adb logcat -d | Select-String LifeLens/Recovery
+```
+
+Debug builds only (`testOnly`): `adb shell dpm remove-active-admin
+com.lifelens.app/com.lifelens.device.policy.LifeLensDeviceAdminReceiver` removes Device Owner
+without the app. It skips step 1–3, so apps can stay suspended: unsuspend them first, or prefer
+the in-app removal.
+
+## Evidence
+
+Real run on the Pixel_6 emulator (API 36, debug build), 2026-12-18, using the recovery code with
+the parent session locked:
+
+| | Before | After |
+|---|---|---|
+| `dpm list-owners` | LifeLens | `no owners` |
+| Enabled device admins | LifeLens | none |
+| `com.lifelens.testtarget` | `suspended=true` | `suspended=false`, launches normally |
+| `recovery_state` | none | `COMPLETED`, "Device Owner removed" |
+| Ledger rows / restricted policies | – / 1 | 0 / 0 |
+
+Log order: `Recovery started with RECOVERY_CODE` → `setSuspended(false): applied=[…]` →
+`Device Owner cleared` → `Device admin disabled` → `Recovery complete`. After restarting
+LifeLens: `Reconcile skipped: not Device Owner`.
+
+Not yet tested: a release build, a physical phone, the "still suspended" and "Device Owner not
+removed" paths on a real OS (both are unit-tested), and uninstalling afterwards.

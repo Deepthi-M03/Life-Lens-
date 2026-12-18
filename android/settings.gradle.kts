@@ -25,6 +25,7 @@ rootProject.name = "LifeLens"
 include(":app")
 include(":core:common")
 include(":core:database")
+include(":core:security")
 include(":device:policy")
 include(":device:inventory")
 include(":testtarget")

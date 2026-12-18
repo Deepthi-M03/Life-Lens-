@@ -1,12 +1,9 @@
 package com.lifelens.device.policy
 
 /**
- * The only path through which LifeLens changes OS-level app access.
- *
- * Implementations must report what the OS actually did. They never pretend a restriction was
- * applied: when the app is not Device Owner, the result is [SuspensionOutcome.NotDeviceOwner].
+ * Read-only view of Device Owner state. This is what screens get: it cannot change anything.
  */
-interface DeviceOwnerController {
+interface DeviceOwnerStatus {
 
     /** True only if this app is the device's Device Owner, as reported by DevicePolicyManager. */
     fun isDeviceOwner(): Boolean
@@ -14,14 +11,43 @@ interface DeviceOwnerController {
     /** Packages that are never suspended, because suspending them could lock the user out. */
     fun protectedPackages(): Set<String>
 
+    /** Reads the suspension state back from the OS. */
+    fun suspensionState(packageName: String): SuspensionState
+}
+
+/**
+ * The only path through which LifeLens changes OS-level app access. Only the policy layer
+ * (PolicyRepository, and the recovery flow) may hold one; screens get [DeviceOwnerStatus].
+ * An architecture test in :app enforces this.
+ *
+ * Implementations must report what the OS actually did. They never pretend a restriction was
+ * applied: when the app is not Device Owner, the result is [SuspensionOutcome.NotDeviceOwner].
+ */
+interface DeviceOwnerController : DeviceOwnerStatus {
+
     /**
      * Suspends or unsuspends [packageNames] with `DevicePolicyManager.setPackagesSuspended`.
      * Protected packages are refused only when suspending; unsuspending is always allowed.
      */
     fun setSuspended(packageNames: Collection<String>, suspended: Boolean): SuspensionOutcome
 
-    /** Reads the suspension state back from the OS. */
-    fun suspensionState(packageName: String): SuspensionState
+    /**
+     * Gives up Device Owner, so LifeLens becomes an ordinary app that can be uninstalled.
+     * Irreversible: re-provisioning needs a wiped device. Only the recovery flow may call this,
+     * and only after every restriction has been lifted and verified.
+     */
+    fun clearDeviceOwner(): OwnerRemoval
+}
+
+sealed interface OwnerRemoval {
+    /** Android confirms LifeLens is no longer Device Owner. */
+    data object Removed : OwnerRemoval
+
+    /** LifeLens was not Device Owner to begin with. */
+    data object NotDeviceOwner : OwnerRemoval
+
+    /** The call threw, or Android still reports LifeLens as Device Owner afterwards. */
+    data class Failed(val message: String) : OwnerRemoval
 }
 
 sealed interface SuspensionOutcome {

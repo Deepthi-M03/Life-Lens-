@@ -1,0 +1,73 @@
+# Threat model (Milestone 2)
+
+What the parent controls protect against, how, and what they do **not** protect against yet.
+"Verified" means tested on the API 36 emulator; "unit-tested" means JVM/Robolectric tests only.
+
+## What is being protected
+
+1. **Restrictions** stay as the parent set them: nobody changes them without the parent PIN.
+2. **The parent can always get out**: with the PIN or the recovery code, LifeLens lifts every
+   restriction and gives up Device Owner, even if the PIN is locked out or its key is lost.
+3. **The secrets themselves**: the PIN and recovery code cannot be read back or cheaply guessed.
+
+Goal 2 deliberately wins over goal 1 when they conflict: a stuck, unremovable Device Owner is
+worse for a family than a weaker lock.
+
+## Who we defend against
+
+| Actor | Assumed abilities |
+|---|---|
+| **Child** (main adversary) | Holds the unlocked phone for hours; can tap anything, reboot, change the clock, read the Settings app; patient; may watch the parent type |
+| **Curious adult / sibling** | Same, briefly |
+| **Parent who forgot the PIN** | Has the recovery code (or not) |
+
+Out of scope in M2: rooted phones, malware with Accessibility or overlay access, an attacker with
+ADB on a **release** build, forensic extraction, and the OEM or Google.
+
+## Controls
+
+| Threat | Control | Status |
+|---|---|---|
+| Changing a restriction without the parent | Every `setRestricted` checks the parent session **inside `PolicyRepository`**, under the same lock as the OS call; screens only get a read-only `DeviceOwnerStatus`. An architecture test fails the build if other code touches the write interface, `setSuspended` or `clearDeviceOwner` | Unit-tested; verified on emulator (switch refused with "enter the parent PIN first", audit `AUTH_REQUIRED`) |
+| Guessing the PIN | 6–12 digits, no repeated digit or run; 5 free wrong tries, then a wait after each further wrong try: 30 s, 1 min, 5 min, 15 min, then 1 h | Unit-tested |
+| Beating the lockout by rebooting or changing the clock | Lockouts run on `elapsedRealtime` plus the boot count; after a reboot the lockout starts again at full length; wall-clock time is never used | Unit-tested |
+| Beating the lockout by killing the app mid-check | The failure is written to disk (fsync, atomic rename) **before** the PIN is checked; success resets it | Unit-tested |
+| Beating the lockout by corrupting the counter file | Unreadable or corrupt counter → treated as 10 failures with a 1-hour lockout | Unit-tested |
+| Reading the PIN off the phone | Only a salted PBKDF2-HMAC-SHA256 hash (≥ 210,000 iterations, calibrated to ~350 ms), encrypted with an AES-256-GCM Android Keystore key (StrongBox when available). Stored in `noBackupFilesDir`; `allowBackup=false` | Unit- and device-tested. Note: the emulator's key is software-backed, not hardware |
+| Unlocked phone left on the table | Session is memory-only, 5 minutes, ends when LifeLens leaves the screen (home, app switch, screen off) or on **Lock now** | Verified on emulator (home and back → Locked) |
+| Watching or recording the screen | Masked fields; `FLAG_SECURE` on Parent and Recovery screens | Verified on emulator (captures are black) |
+| Clearing LifeLens's data to drop the PIN | Android disables **Clear storage** for the Device Owner; `adb shell pm clear` is refused | Verified on emulator (not tested on a non-admin app as a control) |
+| Lifting a suspension from the shell | Device Owner suspensions can't be lifted by `pm unsuspend` | Verified in M1 |
+| Recovery leaving an app stuck | Device Owner is removed only after every app ever suspended (ledger + stored policy + audit log) reads back as not suspended; otherwise it is kept and recovery can be retried | Unit-tested; verified on emulator (real run 2026-12-18) |
+| Crash between "suspend" and "record it" | The package is written to the ledger **before** the OS call | Unit-tested |
+| Crash or reboot mid-recovery | Recovery marker `IN_PROGRESS` blocks all new suspensions and startup reconcile; on next start LifeLens keeps lifting restrictions, but never removes Device Owner without a fresh secret | Unit-tested |
+| Keystore key lost | PIN reports "can't be checked"; the recovery code is not Keystore-encrypted and still works, for removal or to set a new PIN | Unit-tested |
+| PIN locked out | The recovery code has its own counter, so it still works | Unit-tested |
+| Reusing a successful check later | Recovery and PIN change need a check from the last 2 minutes, usable once | Unit-tested |
+
+### How hard is guessing?
+
+A 6-digit PIN has under 10⁶ allowed values. After the first 5 tries the limiter allows about one
+try per hour, about 24 a day. Finding a random PIN takes on average about 500,000 tries: decades.
+The real risk is a **guessable or observed** PIN (birthday, watched over a shoulder), which no
+counter fixes.
+
+The recovery code is 20 random symbols (Crockford base32, about 100 bits), also behind its own
+counter: not guessable.
+
+## Known gaps (not mitigated in M2)
+
+| Gap | Why it matters | Plan |
+|---|---|---|
+| **Factory reset** is allowed | Removes LifeLens completely (and all data on the phone) | `DISALLOW_FACTORY_RESET` and other hardening restrictions were deliberately **not** enabled in M2, so recovery can't be compromised while it is new. Next milestone, release builds only |
+| **Safe mode, adding users, developer options** | Not restricted | Same as above |
+| **Debug builds are `testOnly`** | Anyone with ADB can run `dpm remove-active-admin` | Release builds are not `testOnly`; a release build has never been installed or run |
+| **Uninstall** of the active Device Owner | Settings shows Uninstall and Archive as enabled; whether Android refuses them was not tested | Test on emulator (needs approval) |
+| **Release-build recovery** | `clearDeviceOwnerApp` was verified only with a debug (`testOnlyAdmin=true`) build | Test with a signed release build |
+| Physical phones, OEM builds, Android 10–15 | Everything above ran on one API 36 emulator | Milestone 6 |
+| PIN in a Compose `String` while typing | Can't be wiped from memory | Accepted; cleared from the field after submit |
+| Recovery code lost if Android kills LifeLens while it is on screen | The parent never sees it; a new one is issued only by using the old one | Add "issue a new recovery code" with the PIN |
+| Tampering with `lifelens.db` | Setting the marker to `IN_PROGRESS` makes startup lift restrictions | Needs root or app-sandbox access (out of scope); `allowBackup=false` |
+| Audit log is not tamper-evident | Same | Out of scope |
+| Recovery needs a PIN to exist | If no PIN was ever set, recovery says "not set up" and the first person to set a PIN controls LifeLens | Same as today's trust-on-first-use setup; provisioning should set the PIN immediately |
+| One unexplained UI glitch | Once, ticking the recovery checkbox with the keyboard open cleared the PIN field (not reproduced in 4 tries) | Watch for it; harmless (retype) |

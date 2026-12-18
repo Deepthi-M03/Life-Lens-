@@ -2,13 +2,21 @@ package com.lifelens.app.di
 
 import android.content.Context
 import com.lifelens.core.common.time.Clock
+import com.lifelens.core.common.time.ElapsedClock
 import com.lifelens.core.database.AppPolicyDao
 import com.lifelens.core.database.AuditLogDao
 import com.lifelens.core.database.LifeLensDatabase
+import com.lifelens.core.database.RecoveryStateDao
+import com.lifelens.core.database.SuspensionLedgerDao
+import com.lifelens.core.security.auth.ParentAuthenticator
+import com.lifelens.core.security.auth.ParentSecurity
+import com.lifelens.core.security.session.ParentSessionGate
+import com.lifelens.core.security.session.ParentSessionManager
 import com.lifelens.device.inventory.AppInventory
 import com.lifelens.device.inventory.UsageAccessChecker
 import com.lifelens.device.inventory.UsageStatsReader
 import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.DeviceOwnerStatus
 import com.lifelens.device.policy.DpmDeviceOwnerController
 import com.lifelens.device.policy.SystemProtectedPackageProvider
 import dagger.Module
@@ -50,9 +58,32 @@ object AppModule {
     @Provides
     fun auditLogDao(db: LifeLensDatabase): AuditLogDao = db.auditLogDao()
 
+    @Provides
+    fun suspensionLedgerDao(db: LifeLensDatabase): SuspensionLedgerDao = db.suspensionLedgerDao()
+
+    @Provides
+    fun recoveryStateDao(db: LifeLensDatabase): RecoveryStateDao = db.recoveryStateDao()
+
+    /** Write access to Device Owner APIs. Only the policy layer may inject this (see ArchitectureTest). */
     @Provides @Singleton
     fun deviceOwnerController(@ApplicationContext context: Context): DeviceOwnerController =
         DpmDeviceOwnerController(context, SystemProtectedPackageProvider(context))
+
+    /** Read-only view for screens: the same instance, typed so it cannot change anything. */
+    @Provides
+    fun deviceOwnerStatus(controller: DeviceOwnerController): DeviceOwnerStatus = controller
+
+    @Provides @Singleton
+    fun parentSecurity(@ApplicationContext context: Context): ParentSecurity = ParentSecurity.create(context)
+
+    @Provides
+    fun parentAuthenticator(security: ParentSecurity): ParentAuthenticator = security.authenticator
+
+    @Provides
+    fun parentSessionManager(security: ParentSecurity): ParentSessionManager = security.sessions
+
+    @Provides
+    fun parentSessionGate(security: ParentSecurity): ParentSessionGate = security.sessions
 
     @Provides @Singleton
     fun appInventory(@ApplicationContext context: Context): AppInventory = AppInventory(context)
@@ -66,6 +97,9 @@ object AppModule {
 
     @Provides
     fun clock(): Clock = Clock.SYSTEM
+
+    @Provides
+    fun elapsedClock(): ElapsedClock = ElapsedClock.SYSTEM
 
     @Provides @IoDispatcher
     fun ioDispatcher(): CoroutineDispatcher = Dispatchers.IO

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,13 +25,18 @@ import androidx.navigation.compose.rememberNavController
 import com.lifelens.app.R
 import com.lifelens.app.ui.apps.AppsScreen
 import com.lifelens.app.ui.audit.AuditScreen
+import com.lifelens.app.ui.parent.ParentScreen
+import com.lifelens.app.ui.parent.RecoveryScreen
 import com.lifelens.app.ui.status.StatusScreen
 
 private enum class Tab(val route: String, @param:StringRes val label: Int, val icon: ImageVector) {
     STATUS("status", R.string.tab_status, Icons.Filled.Home),
     APPS("apps", R.string.tab_apps, Icons.Filled.Lock),
     AUDIT("audit", R.string.tab_audit, Icons.AutoMirrored.Filled.List),
+    PARENT("parent", R.string.tab_parent, Icons.Filled.Person),
 }
+
+private const val RECOVERY_ROUTE = "recovery"
 
 @Composable
 fun LifeLensApp() {
@@ -43,7 +49,7 @@ fun LifeLensApp() {
             NavigationBar {
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(
-                        selected = currentRoute == tab.route,
+                        selected = currentRoute == tab.route || (tab == Tab.PARENT && currentRoute == RECOVERY_ROUTE),
                         onClick = {
                             navController.navigate(tab.route) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -66,6 +72,9 @@ fun LifeLensApp() {
             composable(Tab.STATUS.route) { StatusScreen() }
             composable(Tab.APPS.route) { AppsScreen() }
             composable(Tab.AUDIT.route) { AuditScreen() }
+            composable(Tab.PARENT.route) { ParentScreen(onOpenRecovery = { navController.navigate(RECOVERY_ROUTE) }) }
+            // Recovery is reachable without unlocking: it checks the PIN or recovery code itself.
+            composable(RECOVERY_ROUTE) { RecoveryScreen(onBack = { navController.popBackStack() }) }
         }
     }
 }
