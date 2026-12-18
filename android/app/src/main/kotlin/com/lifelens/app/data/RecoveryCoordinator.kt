@@ -97,7 +97,7 @@ class RecoveryCoordinator @Inject constructor(
             secret.fill('\u0000')
         }
         if (auth !is AuthResult.Success || !auth.authorization.consume(elapsedClock)) {
-            audit(OUTCOME_NOT_AUTHORIZED, "${method.name}: ${auth.javaClass.simpleName}")
+            audit(OUTCOME_NOT_AUTHORIZED, "${method.name}: ${auditLabel(auth)}")
             return@withContext RecoveryResult.NotAuthorized(auth)
         }
         lock.mutex.withLock { recoverLocked(method) }
@@ -197,6 +197,19 @@ class RecoveryCoordinator @Inject constructor(
 
     private suspend fun audit(outcome: String, detail: String?) {
         auditDao.insert(AuditLogEntity(timestampMillis = clock.nowMillis(), action = ACTION_RECOVERY, packageName = null, outcome = outcome, detail = detail))
+    }
+
+    /**
+     * Fixed labels for the audit log. Not `javaClass.simpleName`: R8 shortens class names in
+     * release builds, which turned "Wrong" into "g" (found on the release-build emulator run).
+     */
+    private fun auditLabel(auth: AuthResult): String = when (auth) {
+        is AuthResult.Success -> "AUTHORIZATION_EXPIRED"
+        is AuthResult.Wrong -> "WRONG"
+        is AuthResult.LockedOut -> "LOCKED_OUT"
+        AuthResult.NotSetUp -> "NOT_SET_UP"
+        is AuthResult.Unavailable -> "UNAVAILABLE_${auth.reason.name}"
+        AuthResult.Malformed -> "MALFORMED"
     }
 
     companion object {

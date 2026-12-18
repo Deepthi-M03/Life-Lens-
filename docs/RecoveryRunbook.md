@@ -66,8 +66,10 @@ the in-app removal.
 
 ## Evidence
 
-Real run on the Pixel_6 emulator (API 36, debug build), 2026-12-18, using the recovery code with
-the parent session locked:
+### Debug build, 2026-12-18
+
+Real run on the Pixel_6 emulator (API 36, debug build), using the recovery code with the parent
+session locked:
 
 | | Before | After |
 |---|---|---|
@@ -81,5 +83,27 @@ Log order: `Recovery started with RECOVERY_CODE` → `setSuspended(false): appli
 `Device Owner cleared` → `Device admin disabled` → `Recovery complete`. After restarting
 LifeLens: `Reconcile skipped: not Device Owner`.
 
-Not yet tested: a release build, a physical phone, the "still suspended" and "Device Owner not
-removed" paths on a real OS (both are unit-tested), and uninstalling afterwards.
+### Release build (Milestone 3, stage 1), 2026-12-18
+
+Signed **release** build (R8, test signing key, not `testOnly`; Android reports
+`testOnlyAdmin=false`), Pixel_6 emulator API 36, two separate wipes.
+
+| Check | Result |
+|---|---|
+| Outside removal while Device Owner | Refused: `adb uninstall` and `pm uninstall --user 0` → `DELETE_FAILED_DEVICE_POLICY_MANAGER`; `dpm remove-active-admin` → "Attempt to remove non-test admin"; `pm disable-user` → "Cannot disable a protected package"; `pm clear` refused (control: `pm clear` on the test app succeeds) |
+| Update signed with the same key | Installs; Device Owner, PIN, restriction kept; reconcile `checked=1 reapplied=0` |
+| Update signed with another key (debug build) | Refused: `INSTALL_FAILED_UPDATE_INCOMPATIBLE` |
+| Wipe 1: removal with the **PIN** | "Done"; `no owners`; no active admins; test app `suspended=false` and launches; `adb uninstall` then **succeeds** |
+| Wipe 2: wrong recovery code, session locked | "Wrong recovery code."; Device Owner and restriction kept; audit `NOT_AUTHORIZED` |
+| Wipe 2: removal with the **recovery code**, session locked | "Done"; `no owners`; test app `suspended=false` and launches; audit `STARTED` → `COMPLETED`; Status "Not active"; `adb uninstall` succeeds |
+
+Found and fixed during this run: the audit detail for a refused secret used a class name, which
+R8 renames in release builds ("RECOVERY_CODE: g"; now "RECOVERY_CODE: WRONG"), and the message
+read "Wrong Recovery code." Both re-checked on a release build.
+
+Seen once (wipe 2): `removeActiveAdmin after clearing Device Owner threw: Admin … does not exist`.
+Android had already removed the admin itself after `clearDeviceOwnerApp`; LifeLens logs it and
+continues, and the removal completed.
+
+Not yet tested: a physical phone, Android 10–15, and the "still suspended" and "Device Owner not
+removed" paths on a real OS (both are unit-tested).

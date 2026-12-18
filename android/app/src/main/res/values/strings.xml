@@ -70,6 +70,8 @@
     <string name="field_recovery_code">Recovery code</string>
     <string name="secret_pin">PIN</string>
     <string name="secret_recovery_code">Recovery code</string>
+    <!-- The same, inside a sentence ("Wrong recovery code."). -->
+    <string name="secret_recovery_code_in_text">recovery code</string>
     <string name="code_title">Your recovery code</string>
     <string name="code_help">Write this down and keep it away from this phone. It is the only way to remove LifeLens or reset the PIN if the PIN is forgotten.</string>
     <string name="code_warning">It is shown only now. LifeLens keeps no readable copy, and screenshots of this screen are blocked.</string>

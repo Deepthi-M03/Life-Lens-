@@ -93,6 +93,8 @@ class RecoveryCoordinatorTest {
         assertEquals(0, controller.ownerRemovalCalls)
         assertEquals(null, db.recoveryStateDao().get())
         assertEquals(RecoveryCoordinator.OUTCOME_NOT_AUTHORIZED, audit().first().outcome)
+        // A fixed label, not a class name (R8 renames classes in release builds).
+        assertEquals("PIN: WRONG", audit().first().detail)
     }
 
     @Test

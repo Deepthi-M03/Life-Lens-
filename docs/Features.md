@@ -16,7 +16,7 @@ compiled but not exercised; **Planned** = not built.
 | On-device audit log of every attempt and its real outcome | Verified | Audit log tab |
 | Usage time per app (last 24 h) | Unit-tested | Optional "Usage access"; display only, never used for enforcement |
 | Clear storage blocked for LifeLens while Device Owner | Verified | Provided by Android |
-| Block uninstalling LifeLens while Device Owner | Not verified | Expected from Android; Milestone 3 |
+| Block uninstalling LifeLens while Device Owner | Verified (release build) | Refused by Android; Settings' button not yet tried |
 | Block uninstalling restricted apps; re-restrict reinstalled apps | Planned | Milestone 3 |
 | Hardening restrictions (extra users, safe boot, debugging, keyboards) | Planned | Milestone 3, release builds only |
 | QR / setup-wizard provisioning | Built | Activities exist; flow never run (Milestone 7) |
@@ -37,10 +37,10 @@ compiled but not exercised; **Planned** = not built.
 
 | Feature | Status | Notes |
 |---|---|---|
-| "Remove LifeLens": lift every restriction, verify, then give up Device Owner | Verified (debug build) | [Recovery runbook](RecoveryRunbook.md) |
+| "Remove LifeLens": lift every restriction, verify, then give up Device Owner | Verified (debug and release builds) | [Recovery runbook](RecoveryRunbook.md) |
 | Works with the PIN or recovery code, without an unlock session | Verified | |
 | Interrupted removal keeps lifting restrictions after a restart | Unit-tested | Never removes Device Owner without a secret |
-| Removal on a signed release build | Planned | Milestone 3, stage 1 |
+| Removal on a signed release build | Verified | PIN and recovery code, each after its own wipe (M3 stage 1) |
 
 ## Age-aware access
 

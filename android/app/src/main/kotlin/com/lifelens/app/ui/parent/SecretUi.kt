@@ -109,7 +109,7 @@ fun formatDuration(millis: Long): String {
 
 @Composable
 fun authFailureText(result: AuthResult, method: AuthMethod): String {
-    val secret = stringResource(if (method == AuthMethod.PIN) R.string.secret_pin else R.string.secret_recovery_code)
+    val secret = stringResource(if (method == AuthMethod.PIN) R.string.secret_pin else R.string.secret_recovery_code_in_text)
     return when (result) {
         is AuthResult.Wrong ->
             if (result.lockoutMillis > 0) stringResource(R.string.auth_wrong_wait, secret, formatDuration(result.lockoutMillis))

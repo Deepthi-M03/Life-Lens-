@@ -83,8 +83,8 @@ hardening step makes a failed recovery more costly.
 
 | Stage | Goal | Acceptance | Status |
 |---|---|---|---|
-| 0 | Docs match the code; CI builds the release variant | Every doc claim backed by code or evidence; `assembleRelease lintRelease` in CI | In progress: release build and release lint pass locally (R8 keeps the admin receiver and provisioning activities); not yet run in CI |
-| 1 | Prove recovery on a signed, non-`testOnly` release build | Device Owner set, uninstall refused, suspend works, PIN and recovery code each remove Device Owner, app then uninstalls, same-key update keeps Device Owner | Not started |
+| 0 | Docs match the code; CI builds the release variant | Every doc claim backed by code or evidence; `assembleRelease lintRelease` in CI | **Done**: release build and release lint pass locally and in CI (run for `ba49785`); R8 keeps the admin receiver and provisioning activities |
+| 1 | Prove recovery on a signed, non-`testOnly` release build | Device Owner set, uninstall refused, suspend works, PIN and recovery code each remove Device Owner, app then uninstalls, same-key update keeps Device Owner | **Done** on one API 36 emulator, two wipes (2026-12-18): all met; other-key update refused. Found and fixed an R8-only audit bug. Evidence: [Recovery runbook](RecoveryRunbook.md#release-build-milestone-3-stage-1-2026-12-18). Instrumented tests still run on the debug build only |
 | 2 | Close the uninstall-and-reinstall bypass | Restricted apps can't be uninstalled; reinstalled apps are restricted again; re-check on boot, package changes and periodically; recovery lifts uninstall blocks | Not started |
 | 3 | First use and PIN entry | No path with Device Owner active and no PIN; in-app PIN pad (no system keyboard); new recovery code with the PIN; a code is active only once acknowledged | Not started |
 | 4 | Hardening restrictions, release builds only | Extra users, safe boot, debugging, permitted keyboards and accessibility services; recorded before applying; recovery clears and verifies each. Factory reset and blocking new apps by default need a decision | Not started |

@@ -61,9 +61,9 @@ counter: not guessable.
 |---|---|---|
 | **Factory reset** is allowed | Removes LifeLens completely (and all data on the phone) | `DISALLOW_FACTORY_RESET` and other hardening restrictions were deliberately **not** enabled in M2, so recovery can't be compromised while it is new. Milestone 3, release builds only, after release-build recovery is proven; factory reset needs a decision |
 | **Safe mode, adding users, developer options** | Not restricted | Same as above |
-| **Debug builds are `testOnly`** | Anyone with ADB can run `dpm remove-active-admin` | Release builds are not `testOnly`; a release build has never been installed or run |
-| **Uninstall** of the active Device Owner | Settings shows Uninstall and Archive as enabled; whether Android refuses them was not tested | Milestone 3, stage 1 |
-| **Release-build recovery** | `clearDeviceOwnerApp` was verified only with a debug (`testOnlyAdmin=true`) build | Milestone 3, stage 1 |
+| **Debug builds are `testOnly`** | Anyone with ADB can run `dpm remove-active-admin` | Use release builds on real phones: verified that a release build refuses it ("non-test admin") |
+| **Uninstall** of the active Device Owner | Closed for adb: refused with `DELETE_FAILED_DEVICE_POLICY_MANAGER` (release build). Settings shows Uninstall and Archive as enabled; tapping them was not tested | Settings check: Milestone 3, stage 2 |
+| **Release-build recovery** | Verified 2026-12-18 with a signed release build (`testOnlyAdmin=false`), PIN and recovery code, on one API 36 emulator | Other Android versions: Milestone 3, stage 5 |
 | Physical phones, OEM builds, Android 10–15 | Everything above ran on one API 36 emulator | Android 10–15 emulators: Milestone 3, stage 5. Physical phones and OEM builds: Milestone 7 |
 | PIN in a Compose `String` while typing | Can't be wiped from memory | Accepted; cleared from the field after submit |
 | Recovery code lost if Android kills LifeLens while it is on screen | The parent never sees it; a new one is issued only by using the old one | "Issue a new recovery code" with the PIN: Milestone 3, stage 3 |

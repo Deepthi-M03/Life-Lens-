@@ -75,7 +75,7 @@ Full version: [ThreatModel.md](ThreatModel.md).
 | Uninstall / reinstall of a restricted app | **Open** | Uninstall blocking + re-check on package changes (M3) |
 | Extra users, safe mode, USB debugging, factory reset | **Open** | Hardening restrictions in release builds (M3; factory reset needs a decision) |
 | Keylogger keyboard captures the PIN | **Open** | In-app PIN pad, permitted keyboards (M3) |
-| Uninstalling LifeLens | Expected to be blocked by OS (**not yet verified**) | Tested in M3 stage 1 |
+| Uninstalling LifeLens | Mitigated | Android refuses it for the active Device Owner (verified with a release build, M3) |
 | Policy data tampering via backup | Mitigated | `allowBackup=false` |
 | Photo/screen spoofing of the age check | N/A yet | Active liveness challenges (M4); still not foolproof |
 | Adult verifies, child then uses device | N/A yet | Time-limited unlock windows, re-verification (M6) |

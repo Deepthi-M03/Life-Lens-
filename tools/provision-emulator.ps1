@@ -14,13 +14,20 @@
 .EXAMPLE
   # Provision an already-running, already-clean emulator:
   .\tools\provision-emulator.ps1
+
+.EXAMPLE
+  # Provision a signed RELEASE build (not testOnly: adb cannot remove it; only the in-app
+  # removal or a wipe can). Needs the LIFELENS_RELEASE_* signing variables (docs/Provisioning.md):
+  .\tools\provision-emulator.ps1 -WipeAvd Pixel_6 -Release
 #>
 [CmdletBinding()]
 param(
     [string] $WipeAvd,
     # Required to provision anything that is not an emulator. Device Owner on a physical phone
     # can only be removed from inside LifeLens or by a factory reset.
-    [switch] $AllowPhysicalDevice
+    [switch] $AllowPhysicalDevice,
+    # Build and install the signed release variant instead of the testOnly debug build.
+    [switch] $Release
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'LifeLensTools.psm1') -Force
@@ -50,11 +57,18 @@ if ($totalAccounts -gt 0) {
     throw "Device has $totalAccounts account(s). Device Owner requires none: wipe the device first (-WipeAvd)."
 }
 
-Write-Host 'Building debug APKs...'
-Invoke-LifeLensGradle -Tasks @(':app:assembleDebug', ':testtarget:assembleDebug')
-
-Write-Host 'Installing (testOnly builds need -t)...'
-Invoke-Adb install -r -t (Get-LifeLensApk -Module 'app') | Out-Null
+if ($Release) {
+    if (-not $env:LIFELENS_RELEASE_KEYSTORE) { throw 'LIFELENS_RELEASE_KEYSTORE is not set: an unsigned release build cannot be installed.' }
+    Write-Host 'Building the signed release APK and the debug test target...'
+    Invoke-LifeLensGradle -Tasks @(':app:assembleRelease', ':testtarget:assembleDebug')
+    Write-Host 'Installing the release build (no -t: it is not testOnly)...'
+    Invoke-Adb install -r (Get-LifeLensApk -Module 'app' -Variant 'release') | Out-Null
+} else {
+    Write-Host 'Building debug APKs...'
+    Invoke-LifeLensGradle -Tasks @(':app:assembleDebug', ':testtarget:assembleDebug')
+    Write-Host 'Installing (testOnly builds need -t)...'
+    Invoke-Adb install -r -t (Get-LifeLensApk -Module 'app') | Out-Null
+}
 Invoke-Adb install -r -t (Get-LifeLensApk -Module 'testtarget') | Out-Null
 
 if (Test-LifeLensDeviceOwner) {
@@ -66,8 +80,12 @@ if (Test-LifeLensDeviceOwner) {
     # computed asynchronously). We verified 0 accounts above, so retry a few times.
     $adb = Get-Adb
     for ($attempt = 1; $attempt -le 6; $attempt++) {
-        $result = (& $adb shell dpm set-device-owner $AdminComponent 2>&1) -join "`n"
-        if ($result -match '^Success') { Write-Host $result; break }
+        # dpm reports refusals on stderr. With ErrorActionPreference=Stop, Windows PowerShell 5.1 turns
+        # that into a terminating error, so the retry below never ran: capture it with Continue.
+        $ErrorActionPreference = 'Continue'
+        $result = (& $adb shell dpm set-device-owner $AdminComponent 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        $ErrorActionPreference = 'Stop'
+        if ($result -match '(?m)^Success') { Write-Host $result; break }
         if ($result -notmatch 'already some accounts' -or $attempt -eq 6) { throw "set-device-owner failed: $result" }
         Write-Host "Attempt $attempt refused (stale account check right after boot); retrying in 20 s..."
         Start-Sleep -Seconds 20
