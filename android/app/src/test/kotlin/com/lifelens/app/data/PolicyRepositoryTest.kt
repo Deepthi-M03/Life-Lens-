@@ -63,7 +63,8 @@ class PolicyRepositoryTest {
         assertEquals(RestrictionResult.Applied, result)
         assertTrue(GAME in controller.suspended)
         assertEquals(setOf(GAME), repository.observeRestrictedPackages().first())
-        assertEquals(listOf("SUSPEND" to "APPLIED"), audit().map { it.action to it.outcome })
+        // Newest first.
+        assertEquals(listOf("BLOCK_UNINSTALL" to "APPLIED", "SUSPEND" to "APPLIED"), audit().map { it.action to it.outcome })
     }
 
     @Test
@@ -128,7 +129,7 @@ class PolicyRepositoryTest {
         val report = repository.reconcile()
 
         assertEquals(ReconcileReport.Done(checked = 1, reapplied = 0, failed = 0, notInstalled = 1), report)
-        assertEquals(listOf("SUSPEND" to "APPLIED"), audit().map { it.action to it.outcome })
+        assertEquals(listOf("BLOCK_UNINSTALL" to "APPLIED", "SUSPEND" to "APPLIED"), audit().map { it.action to it.outcome })
         // Policy kept so the restriction returns if the app is reinstalled.
         assertEquals(setOf(GAME), repository.observeRestrictedPackages().first())
     }
@@ -240,6 +241,88 @@ class PolicyRepositoryTest {
         controller.suspended.clear()
 
         assertEquals(ReconcileReport.Done(checked = 1, reapplied = 1, failed = 0), repository.reconcile())
+    }
+
+    // --- Uninstall blocking (M3 stage 2) ---
+
+    @Test
+    fun `restricting also blocks uninstalling, lifting the restriction lifts the block`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        assertTrue(GAME in controller.uninstallBlocked)
+        assertEquals(listOf(GAME to true), controller.blockCalls)
+
+        repository.setRestricted(GAME, restricted = false)
+
+        assertFalse(GAME in controller.uninstallBlocked)
+        assertEquals(listOf(GAME to true, GAME to false), controller.blockCalls)
+        assertEquals("UNBLOCK_UNINSTALL" to "APPLIED", audit().first().let { it.action to it.outcome })
+    }
+
+    @Test
+    fun `the block is applied only after the suspension, and never for a refused app`() = runTest(dispatcher) {
+        repository.setRestricted(LAUNCHER, restricted = true) // protected: refused
+        controller.throwOnSuspend = SecurityException("boom")
+        repository.setRestricted(GAME, restricted = true) // OS failure
+
+        assertEquals(emptyList<Pair<String, Boolean>>(), controller.blockCalls)
+        assertEquals(emptySet<String>(), controller.uninstallBlocked)
+    }
+
+    @Test
+    fun `a failed block leaves the suspension in place, is audited, and reconcile retries it`() = runTest(dispatcher) {
+        controller.refuseBlockChange = setOf(GAME)
+
+        assertEquals(RestrictionResult.Applied, repository.setRestricted(GAME, restricted = true))
+        assertTrue(GAME in controller.suspended)
+        assertFalse(GAME in controller.uninstallBlocked)
+        val failure = audit().first()
+        assertEquals("BLOCK_UNINSTALL" to "FAILED", failure.action to failure.outcome)
+        assertEquals("FAILED: refused by fake", failure.detail)
+
+        controller.refuseBlockChange = emptySet()
+        val report = repository.reconcile()
+
+        assertEquals(ReconcileReport.Done(checked = 1, reapplied = 0, failed = 0, uninstallBlocksApplied = 1), report)
+        assertTrue(GAME in controller.uninstallBlocked)
+        assertEquals("uninstall block", audit().first().detail)
+    }
+
+    @Test
+    fun `reconcile adds the block to a restriction made before blocking existed`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        controller.uninstallBlocked.clear() // as after an upgrade from M2
+
+        val report = repository.reconcile()
+
+        assertEquals(ReconcileReport.Done(checked = 1, reapplied = 0, failed = 0, uninstallBlocksApplied = 1), report)
+        assertTrue(GAME in controller.uninstallBlocked)
+    }
+
+    @Test
+    fun `a reinstalled restricted app is suspended and blocked again by reconcile`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        // Uninstalled (only possible without the block) and reinstalled: Android forgets both.
+        controller.installed -= GAME
+        controller.suspended -= GAME
+        controller.uninstallBlocked -= GAME
+        controller.installed += GAME
+
+        val report = repository.reconcile()
+
+        assertEquals(ReconcileReport.Done(checked = 1, reapplied = 1, failed = 0, uninstallBlocksApplied = 1), report)
+        assertTrue(GAME in controller.suspended)
+        assertTrue(GAME in controller.uninstallBlocked)
+    }
+
+    @Test
+    fun `reconcile leaves blocks alone while recovery is in progress`() = runTest(dispatcher) {
+        repository.setRestricted(GAME, restricted = true)
+        controller.uninstallBlocked.clear()
+        db.recoveryStateDao().upsert(RecoveryStateEntity(phase = RecoveryPhase.IN_PROGRESS, startedAtMillis = 1, updatedAtMillis = 1, detail = null))
+        val callsBefore = controller.blockCalls.size
+
+        assertEquals(ReconcileReport.RecoveryInProgress, repository.reconcile())
+        assertEquals(callsBefore, controller.blockCalls.size)
     }
 
     private suspend fun audit(): List<AuditLogEntity> = db.auditLogDao().observeRecent(100).first()

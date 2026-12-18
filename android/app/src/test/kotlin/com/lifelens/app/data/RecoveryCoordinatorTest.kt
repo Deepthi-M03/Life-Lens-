@@ -3,6 +3,7 @@ package com.lifelens.app.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.lifelens.app.testing.JvmSealer
 import com.lifelens.core.common.time.Clock
 import com.lifelens.core.common.time.ElapsedClock
 import com.lifelens.core.database.AppPolicyEntity
@@ -14,7 +15,8 @@ import com.lifelens.core.security.auth.AuthMethod
 import com.lifelens.core.security.auth.AuthResult
 import com.lifelens.core.security.auth.ParentSecurity
 import com.lifelens.core.security.auth.SetPinResult
-import com.lifelens.app.testing.JvmSealer
+import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.UninstallBlockState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -222,6 +224,7 @@ class RecoveryCoordinatorTest {
         assertEquals(RecoveryResume.AppsLifted(emptySet()), recovery.resumeAfterRestart())
 
         assertFalse(GAME in controller.suspended)
+        assertFalse(GAME in controller.uninstallBlocked)
         assertTrue(controller.deviceOwner)
         assertEquals(0, controller.ownerRemovalCalls)
         assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()?.phase)
@@ -244,6 +247,68 @@ class RecoveryCoordinatorTest {
         assertEquals(RecoveryResume.NothingToResume, recovery.resumeAfterRestart())
         assertEquals(emptyList<Any>(), controller.calls)
         assertTrue(GAME in controller.suspended)
+    }
+
+    // --- Uninstall blocks (M3 stage 2) ---
+
+    @Test
+    fun `uninstall blocks are lifted before Device Owner is removed`() = runTest(dispatcher) {
+        restrict(GAME, VIDEO)
+        assertEquals(setOf(GAME, VIDEO), controller.uninstallBlocked)
+
+        val result = recovery.recover(AuthMethod.PIN, PIN.toCharArray())
+
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = false), result)
+        assertEquals(emptySet<String>(), controller.uninstallBlocked)
+        // Every unblock happened while LifeLens was still Device Owner (the fake refuses otherwise).
+        assertTrue(controller.blockCalls.containsAll(listOf(GAME to false, VIDEO to false)))
+    }
+
+    @Test
+    fun `a block that can't be lifted keeps Device Owner, and a retry finishes`() = runTest(dispatcher) {
+        restrict(GAME)
+        controller.refuseBlockChange = setOf(GAME)
+
+        val first = recovery.recover(AuthMethod.PIN, PIN.toCharArray())
+
+        assertEquals(RecoveryResult.AppsStillRestricted(setOf(GAME)), first)
+        assertFalse(GAME in controller.suspended) // the suspension was still lifted
+        assertTrue(GAME in controller.uninstallBlocked)
+        assertTrue(controller.deviceOwner)
+        assertEquals(0, controller.ownerRemovalCalls)
+        assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()?.phase)
+
+        controller.refuseBlockChange = emptySet()
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = false), recovery.recover(AuthMethod.PIN, PIN.toCharArray()))
+        assertEquals(emptySet<String>(), controller.uninstallBlocked)
+    }
+
+    @Test
+    fun `a restricted app that was uninstalled does not hold up recovery`() = runTest(dispatcher) {
+        restrict(GAME, VIDEO)
+        controller.installed -= GAME
+        controller.suspended -= GAME
+
+        val result = recovery.recover(AuthMethod.RECOVERY_CODE, recoveryCode.copyOf())
+
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = false), result)
+        assertFalse(VIDEO in controller.uninstallBlocked)
+    }
+
+    @Test
+    fun `an unreadable block state is treated as still blocked`() = runTest(dispatcher) {
+        restrict(GAME)
+        val unreadable = object : DeviceOwnerController by controller {
+            override fun uninstallBlockState(packageName: String) = UninstallBlockState.Unknown("test")
+        }
+        val strict = RecoveryCoordinator(
+            unreadable, security.authenticator, security.sessions, db.appPolicyDao(), db.auditLogDao(),
+            db.suspensionLedgerDao(), db.recoveryStateDao(), Clock { 2_000L }, ElapsedClock { elapsed }, PolicyLock(), dispatcher,
+        )
+
+        assertEquals(RecoveryResult.AppsStillRestricted(setOf(GAME)), strict.recover(AuthMethod.PIN, PIN.toCharArray()))
+        assertTrue(controller.deviceOwner)
+        assertEquals(0, controller.ownerRemovalCalls)
     }
 
     private suspend fun audit(): List<AuditLogEntity> = db.auditLogDao().observeRecent(100).first()

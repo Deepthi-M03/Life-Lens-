@@ -57,6 +57,26 @@ class DpmDeviceOwnerControllerTest {
     }
 
     @Test
+    fun `uninstall block - round trip, read back from the OS`() {
+        makeDeviceOwner()
+
+        assertEquals(UninstallBlockOutcome.Applied, controller.setUninstallBlocked(TARGET, blocked = true))
+        assertEquals(UninstallBlockState.Blocked, controller.uninstallBlockState(TARGET))
+
+        assertEquals(UninstallBlockOutcome.Applied, controller.setUninstallBlocked(TARGET, blocked = false))
+        assertEquals(UninstallBlockState.NotBlocked, controller.uninstallBlockState(TARGET))
+    }
+
+    @Test
+    fun `uninstall block - refused when not device owner, not attempted when not installed`() {
+        assertEquals(UninstallBlockOutcome.NotDeviceOwner, controller.setUninstallBlocked(TARGET, blocked = true))
+        assertTrue(controller.uninstallBlockState(TARGET) is UninstallBlockState.Unknown)
+
+        makeDeviceOwner()
+        assertEquals(UninstallBlockOutcome.NotInstalled, controller.setUninstallBlocked("com.example.absent", blocked = true))
+    }
+
+    @Test
     fun `protected packages are refused when suspending`() {
         makeDeviceOwner()
 

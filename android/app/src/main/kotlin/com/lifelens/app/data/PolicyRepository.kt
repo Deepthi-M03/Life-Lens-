@@ -15,6 +15,8 @@ import com.lifelens.device.policy.DeviceOwnerController
 import com.lifelens.device.policy.RejectionReason
 import com.lifelens.device.policy.SuspensionOutcome
 import com.lifelens.device.policy.SuspensionState
+import com.lifelens.device.policy.UninstallBlockOutcome
+import com.lifelens.device.policy.UninstallBlockState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -41,8 +43,17 @@ sealed interface ReconcileReport {
 
     /** Recovery has started, so stored restrictions are not re-applied. */
     data object RecoveryInProgress : ReconcileReport
-    /** [notInstalled]: restricted apps that are currently uninstalled; skipped, not failures. */
-    data class Done(val checked: Int, val reapplied: Int, val failed: Int, val notInstalled: Int = 0) : ReconcileReport
+    /**
+     * [notInstalled]: restricted apps that are currently uninstalled; skipped, not failures.
+     * [uninstallBlocksApplied]: restricted apps whose missing uninstall block was added.
+     */
+    data class Done(
+        val checked: Int,
+        val reapplied: Int,
+        val failed: Int,
+        val notInstalled: Int = 0,
+        val uninstallBlocksApplied: Int = 0,
+    ) : ReconcileReport
 }
 
 /**
@@ -57,6 +68,9 @@ sealed interface ReconcileReport {
  *   recovery can always find it, even if the process dies right after the OS call.
  * - Once recovery has started, nothing is suspended or re-suspended.
  * - A policy is stored as "restricted" only after the OS confirmed the suspension.
+ * - A restricted app is also blocked from being uninstalled (so it can't be reinstalled
+ *   unrestricted). The ledger entry written before suspending covers the block too. If the
+ *   block fails, the suspension still stands; the failure is audited and [reconcile] retries.
  * - Every attempt, including refusals and failures, is written to the audit log.
  */
 @Singleton
@@ -107,11 +121,15 @@ class PolicyRepository @Inject constructor(
                             packageName in outcome.applied -> {
                                 storePolicy(packageName, restricted)
                                 audit(action, packageName, OUTCOME_APPLIED, null)
+                                applyUninstallBlock(packageName, blocked = restricted)
                                 RestrictionResult.Applied
                             }
                             reason != null -> {
                                 // An app that was uninstalled can no longer be restricted: clear its policy.
-                                if (!restricted && reason == RejectionReason.NOT_INSTALLED) storePolicy(packageName, false)
+                                if (!restricted && reason == RejectionReason.NOT_INSTALLED) {
+                                    storePolicy(packageName, false)
+                                    applyUninstallBlock(packageName, blocked = false)
+                                }
                                 audit(action, packageName, OUTCOME_REJECTED, reason.name)
                                 RestrictionResult.Rejected(reason)
                             }
@@ -126,9 +144,11 @@ class PolicyRepository @Inject constructor(
         }
 
     /**
-     * Re-applies suspension for every stored restriction the OS no longer reports as suspended.
-     * A restricted app that is currently uninstalled is skipped (the policy is kept so the
-     * restriction can return if the app is reinstalled) and is not audited as a failure.
+     * Re-applies suspension for every stored restriction the OS no longer reports as suspended,
+     * and the uninstall block where it is missing (including restrictions made before uninstall
+     * blocking existed). A restricted app that is currently uninstalled is skipped (the policy is
+     * kept so the restriction returns if the app is reinstalled) and is not audited as a failure.
+     * Runs at startup, on boot, after package changes and periodically (see `guard`).
      */
     suspend fun reconcile(): ReconcileReport = withContext(io) {
         mutex.withLock {
@@ -144,33 +164,58 @@ class PolicyRepository @Inject constructor(
             var reapplied = 0
             var failed = 0
             var notInstalled = 0
+            var blocksApplied = 0
             for (policy in restricted) {
                 val pkg = policy.packageName
-                when (controller.suspensionState(pkg)) {
-                    SuspensionState.Suspended -> continue
-                    SuspensionState.NotInstalled -> { notInstalled++; continue }
-                    else -> Unit
+                val state = controller.suspensionState(pkg)
+                if (state == SuspensionState.NotInstalled) { notInstalled++; continue }
+                if (state != SuspensionState.Suspended) {
+                    ledgerDao.recordAttempt(pkg, clock.nowMillis())
+                    val outcome = controller.setSuspended(listOf(pkg), suspended = true)
+                    if (outcome is SuspensionOutcome.Completed && pkg in outcome.applied) {
+                        reapplied++
+                        audit(ACTION_RECONCILE, pkg, OUTCOME_APPLIED, null)
+                    } else {
+                        failed++
+                        audit(ACTION_RECONCILE, pkg, OUTCOME_FAILED, outcome.toString())
+                    }
                 }
-                ledgerDao.recordAttempt(pkg, clock.nowMillis())
-                val outcome = controller.setSuspended(listOf(pkg), suspended = true)
-                if (outcome is SuspensionOutcome.Completed && pkg in outcome.applied) {
-                    reapplied++
-                    audit(ACTION_RECONCILE, pkg, OUTCOME_APPLIED, null)
-                } else {
-                    failed++
-                    audit(ACTION_RECONCILE, pkg, OUTCOME_FAILED, outcome.toString())
+                if (controller.uninstallBlockState(pkg) != UninstallBlockState.Blocked) {
+                    ledgerDao.recordAttempt(pkg, clock.nowMillis())
+                    val outcome = controller.setUninstallBlocked(pkg, blocked = true)
+                    if (outcome == UninstallBlockOutcome.Applied) {
+                        blocksApplied++
+                        audit(ACTION_RECONCILE, pkg, OUTCOME_APPLIED, DETAIL_UNINSTALL_BLOCK)
+                    } else {
+                        failed++
+                        audit(ACTION_RECONCILE, pkg, OUTCOME_FAILED, "$DETAIL_UNINSTALL_BLOCK: ${blockLabel(outcome)}")
+                    }
                 }
             }
             LifeLensLog.i(
                 TAG,
-                "Reconcile: checked=${restricted.size} reapplied=$reapplied failed=$failed notInstalled=$notInstalled",
+                "Reconcile: checked=${restricted.size} reapplied=$reapplied failed=$failed " +
+                    "notInstalled=$notInstalled uninstallBlocksApplied=$blocksApplied",
             )
             ReconcileReport.Done(
                 checked = restricted.size,
                 reapplied = reapplied,
                 failed = failed,
                 notInstalled = notInstalled,
+                uninstallBlocksApplied = blocksApplied,
             )
+        }
+    }
+
+    /** Blocks or allows uninstalling [pkg] and audits the real outcome. Never throws. */
+    private suspend fun applyUninstallBlock(pkg: String, blocked: Boolean) {
+        val outcome = controller.setUninstallBlocked(pkg, blocked)
+        val action = if (blocked) ACTION_BLOCK_UNINSTALL else ACTION_UNBLOCK_UNINSTALL
+        if (outcome == UninstallBlockOutcome.Applied) {
+            audit(action, pkg, OUTCOME_APPLIED, null)
+        } else {
+            audit(action, pkg, OUTCOME_FAILED, blockLabel(outcome))
+            LifeLensLog.w(TAG, "$action $pkg: ${blockLabel(outcome)}")
         }
     }
 
@@ -205,6 +250,9 @@ class PolicyRepository @Inject constructor(
         const val ACTION_SUSPEND = "SUSPEND"
         const val ACTION_UNSUSPEND = "UNSUSPEND"
         const val ACTION_RECONCILE = "RECONCILE"
+        const val ACTION_BLOCK_UNINSTALL = "BLOCK_UNINSTALL"
+        const val ACTION_UNBLOCK_UNINSTALL = "UNBLOCK_UNINSTALL"
+        const val DETAIL_UNINSTALL_BLOCK = "uninstall block"
         const val OUTCOME_APPLIED = "APPLIED"
         const val OUTCOME_REJECTED = "REJECTED"
         const val OUTCOME_NOT_DEVICE_OWNER = "NOT_DEVICE_OWNER"
@@ -212,4 +260,12 @@ class PolicyRepository @Inject constructor(
         const val OUTCOME_AUTH_REQUIRED = "AUTH_REQUIRED"
         const val OUTCOME_RECOVERY_IN_PROGRESS = "RECOVERY_IN_PROGRESS"
     }
+}
+
+/** Fixed audit labels (class names are renamed by R8 in release builds). */
+internal fun blockLabel(outcome: UninstallBlockOutcome): String = when (outcome) {
+    UninstallBlockOutcome.Applied -> "APPLIED"
+    UninstallBlockOutcome.NotDeviceOwner -> "NOT_DEVICE_OWNER"
+    UninstallBlockOutcome.NotInstalled -> "NOT_INSTALLED"
+    is UninstallBlockOutcome.Failed -> "FAILED: ${outcome.message}"
 }

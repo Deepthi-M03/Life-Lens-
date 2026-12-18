@@ -27,6 +27,8 @@ Every attempt, including refused ones, is in the **Audit log** tab.
 
 * A restricted app's icon stays on the home screen; opening it shows Android's own "blocked"
   dialog. The app does not start.
+* A restricted app can't be uninstalled: Settings shows "Blocked by work policy". The Apps tab
+  shows it as "Can't be uninstalled while restricted".
 * In LifeLens, the Apps tab is **Locked**; switches can't be changed without the PIN.
 * Wrong PIN guesses: 5 free tries, then a growing wait (30 s up to 1 h per try), kept across
   restarts.
@@ -48,5 +50,4 @@ and only then stops being Device Owner. Details and troubleshooting:
 | Flow | Milestone |
 |---|---|
 | Set-up wizard / QR provisioning with PIN setup built in | 3 (PIN), 7 (QR) |
-| Restricted apps can't be uninstalled; reinstalled apps are restricted again | 3 |
 | Child asks for access → camera check → age group → time-limited unlock, PIN fallback when unsure | 4–6 |

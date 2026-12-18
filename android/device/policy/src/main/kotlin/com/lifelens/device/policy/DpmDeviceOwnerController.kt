@@ -66,6 +66,38 @@ class DpmDeviceOwnerController(
         }
     }
 
+    override fun setUninstallBlocked(packageName: String, blocked: Boolean): UninstallBlockOutcome {
+        if (!isDeviceOwner()) {
+            LifeLensLog.w(TAG, "setUninstallBlocked($blocked) refused: not Device Owner")
+            return UninstallBlockOutcome.NotDeviceOwner
+        }
+        if (blocked && !isInstalled(packageName)) return UninstallBlockOutcome.NotInstalled
+        try {
+            dpm.setUninstallBlocked(admin, packageName, blocked)
+        } catch (e: RuntimeException) {
+            LifeLensLog.e(TAG, "setUninstallBlocked($blocked) threw for $packageName", e)
+            return UninstallBlockOutcome.Failed(e.message ?: e.javaClass.simpleName)
+        }
+        // Read back: report what Android now says, not what was requested.
+        return when (val state = uninstallBlockState(packageName)) {
+            UninstallBlockState.Blocked ->
+                if (blocked) UninstallBlockOutcome.Applied else UninstallBlockOutcome.Failed("still blocked after unblocking")
+            UninstallBlockState.NotBlocked ->
+                if (!blocked) UninstallBlockOutcome.Applied else UninstallBlockOutcome.Failed("not blocked after blocking")
+            is UninstallBlockState.Unknown -> UninstallBlockOutcome.Failed("state unknown: ${state.reason}")
+        }.also { LifeLensLog.i(TAG, "setUninstallBlocked($blocked) $packageName: $it") }
+    }
+
+    override fun uninstallBlockState(packageName: String): UninstallBlockState {
+        if (!isDeviceOwner()) return UninstallBlockState.Unknown("not Device Owner")
+        return try {
+            if (dpm.isUninstallBlocked(admin, packageName)) UninstallBlockState.Blocked else UninstallBlockState.NotBlocked
+        } catch (e: RuntimeException) {
+            LifeLensLog.e(TAG, "isUninstallBlocked threw", e)
+            UninstallBlockState.Unknown(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
     override fun clearDeviceOwner(): OwnerRemoval {
         if (!isDeviceOwner()) return OwnerRemoval.NotDeviceOwner
         try {

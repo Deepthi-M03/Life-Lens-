@@ -13,6 +13,9 @@ interface DeviceOwnerStatus {
 
     /** Reads the suspension state back from the OS. */
     fun suspensionState(packageName: String): SuspensionState
+
+    /** Reads back from the OS whether LifeLens blocks uninstalling [packageName]. */
+    fun uninstallBlockState(packageName: String): UninstallBlockState
 }
 
 /**
@@ -30,6 +33,14 @@ interface DeviceOwnerController : DeviceOwnerStatus {
      * Protected packages are refused only when suspending; unsuspending is always allowed.
      */
     fun setSuspended(packageNames: Collection<String>, suspended: Boolean): SuspensionOutcome
+
+    /**
+     * Blocks or allows uninstalling [packageName] with `DevicePolicyManager.setUninstallBlocked`,
+     * so a restricted app can't be uninstalled and reinstalled unrestricted. Blocking needs the
+     * package installed; allowing is always attempted. A block outlives Device Owner, so recovery
+     * must lift every block before giving up Device Owner.
+     */
+    fun setUninstallBlocked(packageName: String, blocked: Boolean): UninstallBlockOutcome
 
     /**
      * Gives up Device Owner, so LifeLens becomes an ordinary app that can be uninstalled.
@@ -73,6 +84,26 @@ enum class RejectionReason {
 
     /** DevicePolicyManager returned it in its "could not be suspended" list. */
     REJECTED_BY_SYSTEM,
+}
+
+sealed interface UninstallBlockOutcome {
+    /** Android now reports the requested state. */
+    data object Applied : UninstallBlockOutcome
+
+    /** Nothing was attempted because this app is not Device Owner. */
+    data object NotDeviceOwner : UninstallBlockOutcome
+
+    /** Blocking was not attempted because the package is not installed. */
+    data object NotInstalled : UninstallBlockOutcome
+
+    /** The call threw, or Android reports a different state afterwards. */
+    data class Failed(val message: String) : UninstallBlockOutcome
+}
+
+sealed interface UninstallBlockState {
+    data object Blocked : UninstallBlockState
+    data object NotBlocked : UninstallBlockState
+    data class Unknown(val reason: String) : UninstallBlockState
 }
 
 sealed interface SuspensionState {

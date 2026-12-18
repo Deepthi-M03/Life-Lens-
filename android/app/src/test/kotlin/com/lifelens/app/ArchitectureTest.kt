@@ -46,6 +46,11 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `only the policy layer changes uninstall blocks`() {
+        assertEquals(setOf(POLICY_REPOSITORY, RECOVERY_COORDINATOR), filesMatching(Regex("""\bsetUninstallBlocked\s*\(""")))
+    }
+
+    @Test
     fun `only the recovery flow can give up Device Owner`() {
         assertEquals(setOf(RECOVERY_COORDINATOR), filesMatching(Regex("""\bclearDeviceOwner\s*\(|\bclearDeviceOwnerApp\b|\bremoveActiveAdmin\b""")))
     }

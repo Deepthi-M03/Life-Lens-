@@ -30,7 +30,7 @@ Append-only. Index on `timestampMillis`.
 |---|---|---|
 | `id` | INTEGER PK autoincrement | |
 | `timestampMillis` | INTEGER | |
-| `action` | TEXT | `SUSPEND`, `UNSUSPEND`, `RECONCILE`, `RECOVERY` |
+| `action` | TEXT | `SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL` (M3), `RECONCILE` (detail `uninstall block` when it re-added a block), `RECOVERY` |
 | `packageName` | TEXT NULL | |
 | `outcome` | TEXT | `APPLIED`, `REJECTED`, `NOT_DEVICE_OWNER`, `FAILED`, `AUTH_REQUIRED`, `RECOVERY_IN_PROGRESS`; for `RECOVERY`: `NOT_AUTHORIZED`, `STARTED`, `RESUMED`, `APPS_STILL_RESTRICTED`, `OWNER_NOT_REMOVED`, `COMPLETED` |
 | `detail` | TEXT NULL | Rejection reason or error message |

@@ -21,9 +21,12 @@ What happens inside, in this order (the audit log shows `RECOVERY · STARTED`, t
 
 1. A recovery marker is saved. From now on nothing can be restricted again, and the start-up
    "re-check restrictions" is paused.
-2. Stored restrictions are cleared, then every app LifeLens ever suspended is unsuspended.
+2. Stored restrictions are cleared, then every app LifeLens ever suspended is unsuspended and
+   allowed to be uninstalled again.
 3. Each of those apps is checked with Android.
-4. Only if none is still suspended: LifeLens gives up Device Owner, and Android confirms it.
+4. Only if none is still suspended or blocked from uninstalling: LifeLens gives up Device Owner,
+   and Android confirms it. (A leftover uninstall block would outlive LifeLens and leave that app
+   impossible to uninstall.)
 
 ## When something goes wrong
 
@@ -35,7 +38,7 @@ What happens inside, in this order (the audit log shows `RECOVERY · STARTED`, t
 | "The stored PIN is damaged" | The PIN file is corrupt | Use the recovery code |
 | "That is not a recovery code" | Wrong length or characters (not counted as a try) | Codes look like `ABCDE-12345-FGHJK-67890`; dashes, spaces and case don't matter, and O/I/L are read as 0/1/1 |
 | "No parent PIN has been set up yet" | No PIN exists, so there is nothing to check | Set a PIN in the Parent tab first, then remove |
-| "Not finished: these apps are still suspended: …" | Android didn't lift them; LifeLens is **still Device Owner** on purpose, so it can keep trying | Press the button again. If the same app stays listed, note its name and see "Stuck" below |
+| "Not finished: these apps are still restricted: …" | Android didn't lift them; LifeLens is **still Device Owner** on purpose, so it can keep trying | Press the button again. If the same app stays listed, note its name and see "Stuck" below |
 | "Every restriction was lifted, but Android did not remove LifeLens as Device Owner" | Step 4 was refused | Press the button again. If it keeps failing, see "Stuck" below |
 | Phone rebooted or LifeLens crashed during removal | The marker is still "in progress" | Open LifeLens: it lifts restrictions again on its own (it never removes Device Owner by itself). Then run removal again |
 | PIN **and** recovery code both lost | No secret can be checked | Only a factory reset removes LifeLens. **It erases everything on the phone.** |
@@ -107,3 +110,9 @@ continues, and the removal completed.
 
 Not yet tested: a physical phone, Android 10–15, and the "still suspended" and "Device Owner not
 removed" paths on a real OS (both are unit-tested).
+
+### Uninstall blocks (Milestone 3, stage 2), 2026-12-18
+
+Signed release build, one more wipe, recovery code with the session locked: the log shows
+`setSuspended(false)` → `setUninstallBlocked(false) … Applied` → `Device Owner cleared`; afterwards
+`no owners`, and **both** the test app and LifeLens uninstall with `adb uninstall` (no block left).

@@ -49,8 +49,12 @@
    `DevicePolicyManager.setPackagesSuspended` and records the packages the OS refused.
 5. The policy row is written **only if the OS applied the change**. Every attempt is written to
    `audit_log` with its real outcome. The UI re-reads the state from the OS.
-6. On every app start, `RecoveryCoordinator.resumeAfterRestart()` continues an interrupted removal
-   (lifting only), then `PolicyRepository.reconcile()` re-applies stored restrictions the OS lost.
+6. Once the suspension is applied, the app is also blocked from being uninstalled
+   (`setUninstallBlocked`); lifting a restriction lifts the block.
+7. On every app start, `RecoveryCoordinator.resumeAfterRestart()` continues an interrupted removal
+   (lifting only), then `PolicyRepository.reconcile()` re-applies stored suspensions and uninstall
+   blocks the OS lost. `RestrictionGuard` runs the same check on boot, after LifeLens updates,
+   every 15 minutes (JobScheduler) and on app installs while LifeLens's process is active.
 
 `ArchitectureTest` fails the build if anything other than `PolicyRepository` and
 `RecoveryCoordinator` can change OS state.
@@ -59,7 +63,8 @@
 
 `RecoveryCoordinator.recover` needs the PIN **or** the recovery code (no session), marks
 `recovery_state` `IN_PROGRESS`, lifts every candidate package (ledger ∪ stored policy ∪ audit
-history), checks each with Android, and only if none is still suspended calls
+history), lifts their uninstall blocks, checks each with Android, and only if none is still
+suspended or blocked calls
 `clearDeviceOwnerApp`, reads the result back, and marks `COMPLETED`. See the
 [Recovery runbook](RecoveryRunbook.md).
 
@@ -72,7 +77,7 @@ Full version: [ThreatModel.md](ThreatModel.md).
 | Child toggles restrictions in LifeLens | Mitigated | Parent PIN, checked in the policy layer (M2) |
 | Bug suspends critical apps → device lockout | Mitigated | Never-suspend list; verified removal; testOnly debug builds removable via adb |
 | Parent loses the PIN | Mitigated | Recovery code (M2) |
-| Uninstall / reinstall of a restricted app | **Open** | Uninstall blocking + re-check on package changes (M3) |
+| Uninstall / reinstall of a restricted app | Mitigated | Restricted apps are uninstall-blocked (verified, M3); restrictions re-checked on boot, updates and every 15 minutes |
 | Extra users, safe mode, USB debugging, factory reset | **Open** | Hardening restrictions in release builds (M3; factory reset needs a decision) |
 | Keylogger keyboard captures the PIN | **Open** | In-app PIN pad, permitted keyboards (M3) |
 | Uninstalling LifeLens | Mitigated | Android refuses it for the active Device Owner (verified with a release build, M3) |

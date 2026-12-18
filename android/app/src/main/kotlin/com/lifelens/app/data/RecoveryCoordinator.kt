@@ -18,6 +18,8 @@ import com.lifelens.core.security.session.ParentSessionManager
 import com.lifelens.device.policy.DeviceOwnerController
 import com.lifelens.device.policy.OwnerRemoval
 import com.lifelens.device.policy.SuspensionState
+import com.lifelens.device.policy.UninstallBlockOutcome
+import com.lifelens.device.policy.UninstallBlockState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,8 +31,10 @@ sealed interface RecoveryResult {
     data class NotAuthorized(val auth: AuthResult) : RecoveryResult
 
     /**
-     * Recovery has started but these packages are still suspended, so Device Owner was KEPT
-     * (removing it now could leave them stuck). Recovery stays in progress; try again.
+     * Recovery has started but these packages are still suspended or still blocked from being
+     * uninstalled, so Device Owner was KEPT (removing it now could leave them stuck: neither a
+     * suspension nor an uninstall block can be lifted once LifeLens is no longer Device Owner).
+     * Recovery stays in progress; try again.
      */
     data class AppsStillRestricted(val packages: Set<String>) : RecoveryResult
 
@@ -62,7 +66,10 @@ sealed interface RecoveryResume {
  * - Apps to lift = suspension ledger ∪ stored restrictions ∪ every package ever suspended or
  *   re-suspended according to the audit log (this covers M1 suspensions made before the
  *   ledger existed). Lifting an app that is not suspended is harmless.
- * - Device Owner is removed only when every one of those apps is verified not suspended.
+ * - Every one of those apps is also unblocked for uninstalling (an uninstall block outlives
+ *   Device Owner and would leave the app impossible to uninstall).
+ * - Device Owner is removed only when every one of those apps is verified not suspended and
+ *   not uninstall-blocked.
  *   Otherwise Device Owner is kept so the remaining apps can still be lifted, and recovery can
  *   be retried.
  * - After a crash or reboot, [resumeAfterRestart] keeps lifting restrictions without any
@@ -138,7 +145,7 @@ class RecoveryCoordinator @Inject constructor(
         if (still.isNotEmpty()) {
             setInProgress(startedAt, stillRestrictedDetail(still))
             audit(OUTCOME_APPS_STILL_RESTRICTED, still.joinToString(","))
-            LifeLensLog.e(TAG, "Recovery stopped before removing Device Owner: ${still.size} app(s) still suspended")
+            LifeLensLog.e(TAG, "Recovery stopped before removing Device Owner: ${still.size} app(s) still restricted")
             return RecoveryResult.AppsStillRestricted(still)
         }
         setInProgress(startedAt, DETAIL_AWAITING_REMOVAL)
@@ -160,24 +167,38 @@ class RecoveryCoordinator @Inject constructor(
         }
     }
 
-    /** Lifts every restriction LifeLens may have made; returns the apps still suspended afterwards. */
+    /**
+     * Lifts every restriction LifeLens may have made (suspension and uninstall block); returns the
+     * apps still suspended or still blocked afterwards.
+     */
     private suspend fun liftEverything(): Set<String> {
         val candidates = sortedSetOf<String>().apply {
             ledgerDao.all().mapTo(this) { it.packageName }
             policyDao.restricted().mapTo(this) { it.packageName }
-            addAll(auditDao.packagesWithActions(listOf(PolicyRepository.ACTION_SUSPEND, PolicyRepository.ACTION_RECONCILE)))
+            addAll(
+                auditDao.packagesWithActions(
+                    listOf(PolicyRepository.ACTION_SUSPEND, PolicyRepository.ACTION_RECONCILE, PolicyRepository.ACTION_BLOCK_UNINSTALL),
+                ),
+            )
         }
         // Stored policy first, so nothing can be re-suspended from it even if we stop halfway.
         policyDao.clearAllRestrictions(clock.nowMillis())
         if (candidates.isNotEmpty()) {
             val outcome = controller.setSuspended(candidates, suspended = false)
             LifeLensLog.i(TAG, "Recovery lift of ${candidates.size} app(s): $outcome")
+            val unblockFailures = candidates.filter { controller.setUninstallBlocked(it, blocked = false) != UninstallBlockOutcome.Applied }
+            LifeLensLog.i(TAG, "Recovery uninstall unblock of ${candidates.size} app(s): failed=$unblockFailures")
         }
         return candidates.filterTo(sortedSetOf()) { pkg ->
             when (controller.suspensionState(pkg)) {
-                SuspensionState.NotSuspended, SuspensionState.NotInstalled -> false
-                // Unknown is treated as still suspended: Device Owner must not go while we cannot tell.
+                // Uninstalled: nothing to lift, and nothing left that could be stuck.
+                SuspensionState.NotInstalled -> false
+                // Unknown is treated as still restricted: Device Owner must not go while we cannot tell.
                 SuspensionState.Suspended, is SuspensionState.Unknown -> true
+                SuspensionState.NotSuspended -> when (controller.uninstallBlockState(pkg)) {
+                    UninstallBlockState.NotBlocked -> false
+                    UninstallBlockState.Blocked, is UninstallBlockState.Unknown -> true
+                }
             }
         }
     }
@@ -193,7 +214,7 @@ class RecoveryCoordinator @Inject constructor(
         recoveryDao.upsert(RecoveryStateEntity(phase = RecoveryPhase.IN_PROGRESS, startedAtMillis = startedAt, updatedAtMillis = clock.nowMillis(), detail = detail))
     }
 
-    private fun stillRestrictedDetail(still: Set<String>) = "still suspended: ${still.joinToString(", ")}"
+    private fun stillRestrictedDetail(still: Set<String>) = "still restricted: ${still.joinToString(", ")}"
 
     private suspend fun audit(outcome: String, detail: String?) {
         auditDao.insert(AuditLogEntity(timestampMillis = clock.nowMillis(), action = ACTION_RECOVERY, packageName = null, outcome = outcome, detail = detail))

@@ -11,13 +11,14 @@ compiled but not exercised; **Planned** = not built.
 | Device Owner via `adb shell dpm set-device-owner` | Verified | See [Provisioning](Provisioning.md) |
 | Restrict (suspend) and unrestrict any launchable app | Verified | Launching it opens Android's own "blocked" dialog (enterprise wording; a parent-friendly message is not added yet) |
 | Never-suspend list (launcher, Settings, dialer, LifeLens, core system packages) | Verified | Resolved on the device at call time |
-| Re-apply stored restrictions on app start | Verified | Only when LifeLens's process starts |
+| Re-check stored restrictions (suspension and uninstall block) | Verified (release build) | At app start, on boot, after LifeLens updates, every 15 minutes (Android may delay this when idle), and on app installs/updates while LifeLens is open |
 | `adb shell pm unsuspend` can't lift a LifeLens suspension | Verified | Only the Device Owner can |
 | On-device audit log of every attempt and its real outcome | Verified | Audit log tab |
 | Usage time per app (last 24 h) | Unit-tested | Optional "Usage access"; display only, never used for enforcement |
 | Clear storage blocked for LifeLens while Device Owner | Verified | Provided by Android |
-| Block uninstalling LifeLens while Device Owner | Verified (release build) | Refused by Android; Settings' button not yet tried |
-| Block uninstalling restricted apps; re-restrict reinstalled apps | Planned | Milestone 3 |
+| Block uninstalling LifeLens while Device Owner | Verified (release build) | adb and Settings refuse it ("Blocked by work policy") |
+| Block uninstalling restricted apps | Verified (release build) | adb (`DELETE_FAILED_OWNER_BLOCKED`) and Settings refuse it; lifted when the restriction is lifted or LifeLens is removed |
+| Re-restrict an app that comes back after being uninstalled | Unit-tested | Can't be reproduced on a device while the block works |
 | Hardening restrictions (extra users, safe boot, debugging, keyboards) | Planned | Milestone 3, release builds only |
 | QR / setup-wizard provisioning | Built | Activities exist; flow never run (Milestone 7) |
 

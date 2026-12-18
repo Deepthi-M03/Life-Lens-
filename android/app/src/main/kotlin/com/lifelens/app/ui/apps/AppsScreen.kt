@@ -105,6 +105,9 @@ private fun AppRowItem(row: AppRow, enabled: Boolean, busy: Boolean, onToggle: (
                 else -> stringResource(R.string.apps_state_unknown)
             }
             Text(stateText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            if (row.uninstallBlocked) {
+                Text(stringResource(R.string.apps_uninstall_blocked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
             row.foregroundMinutes24h?.let {
                 Text(stringResource(R.string.apps_usage_minutes, it.toInt()), style = MaterialTheme.typography.bodySmall)
             }

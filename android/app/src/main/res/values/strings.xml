@@ -29,6 +29,7 @@
     <string name="apps_state_suspended">Suspended by Android</string>
     <string name="apps_state_not_suspended">Not suspended</string>
     <string name="apps_state_unknown">State unknown</string>
+    <string name="apps_uninstall_blocked">Can\'t be uninstalled while restricted</string>
     <string name="apps_state_mismatch">Mismatch: policy says restricted but Android reports not suspended</string>
     <string name="apps_usage_minutes">%1$d min in the last 24 h</string>
     <string name="apps_locked">Locked. Unlock with the parent PIN in the Parent tab to change restrictions.</string>
@@ -101,11 +102,11 @@
     <!-- Recovery -->
     <string name="recovery_back">← Back</string>
     <string name="recovery_title">Remove LifeLens</string>
-    <string name="recovery_explain">This will:\n1. Lift every restriction LifeLens has made.\n2. Check with Android that no app is still suspended.\n3. Stop LifeLens being Device Owner, so it can be uninstalled in Settings → Apps.\n\nStep 3 can\'t be undone: to use LifeLens again, the phone must be reset to factory settings. If an app stays suspended, LifeLens stops before step 3 and you can try again.</string>
+    <string name="recovery_explain">This will:\n1. Lift every restriction LifeLens has made.\n2. Check with Android that no app is still suspended or protected from uninstalling.\n3. Stop LifeLens being Device Owner, so it can be uninstalled in Settings → Apps.\n\nStep 3 can\'t be undone: to use LifeLens again, the phone must be reset to factory settings. If an app stays restricted, LifeLens stops before step 3 and you can try again.</string>
     <string name="recovery_in_progress">Removal has started and is not finished: %1$s</string>
     <string name="recovery_confirm">I understand that removing LifeLens can only be undone by resetting the phone.</string>
     <string name="recovery_button">Lift restrictions and remove LifeLens</string>
-    <string name="recovery_apps_still_restricted">Not finished: these apps are still suspended: %1$s. LifeLens is still Device Owner so it can lift them. Try again.</string>
+    <string name="recovery_apps_still_restricted">Not finished: these apps are still restricted: %1$s. LifeLens is still Device Owner so it can lift them. Try again.</string>
     <string name="recovery_owner_kept">Every restriction was lifted, but Android did not remove LifeLens as Device Owner (%1$s). Try again.</string>
     <string name="recovery_done">Done. Every restriction was lifted and LifeLens no longer manages this phone. You can uninstall it in Settings → Apps.</string>
 
