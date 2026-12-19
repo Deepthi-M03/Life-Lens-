@@ -2,7 +2,8 @@
 
 ## On-device (Room, `android/core/database`)
 
-Schema version 3 (Milestone 3, stage 4). The exported schema JSON for every version is in
+Schema version 3 (Milestone 3, stage 4). Stage 6 (audit retention) needed no schema change, so
+there is no v4 yet. The exported schema JSON for every version is in
 `android/core/database/schemas/` and is committed.
 There is **no destructive-migration fallback**: every schema change needs an explicit, tested
 `Migration`, because silently losing `app_policy` would silently drop restrictions.
@@ -25,7 +26,25 @@ API 29 ships SQLite 3.22, which has no `UPSERT`: DAO code uses `INSERT OR IGNORE
 
 ### `audit_log`
 
-Append-only. Index on `timestampMillis`.
+Append-only and bounded (Milestone 3, stage 6, `AuditRetention`). Index on `timestampMillis`.
+
+Every insert (`AuditLogDao.insert`) trims the log in the same transaction. There are two groups,
+and each is trimmed on its own, so routine entries can never push out security entries:
+
+| Group | Entries | Kept |
+|---|---|---|
+| Security and recovery | Every `RECOVERY` entry (including wrong PIN or code), `HARDEN`, `UNHARDEN`, and any entry with outcome `AUTH_REQUIRED` or `RECOVERY_IN_PROGRESS` | Newest 5000 |
+| Routine | Everything else | Newest 1000 |
+
+* "Newest" means by `id` (write order), not `timestampMillis`, so changing the phone's clock
+  can't decide which entries survive.
+* Recovery treats any app named in a `SUSPEND`, `RECONCILE` or `BLOCK_UNINSTALL` entry as possibly
+  restricted. Before such an entry is deleted, its app is added to `suspension_ledger`, so trimming
+  never shrinks the set of apps recovery lifts. Once recovery has completed this step is skipped.
+* The SQL uses only plain subqueries, because API 29 ships SQLite 3.22, which has no window
+  functions. It was checked on the phone's own SQLite by `AuditRetentionDeviceTest` on API 29
+  (3.22.0) and API 35 (3.44.3).
+* At most 6000 rows of a few short strings each, well under 1 MB.
 
 | Column | Type | Notes |
 |---|---|---|

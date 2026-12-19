@@ -63,7 +63,7 @@
 
 `RecoveryCoordinator.recover` needs the PIN **or** the recovery code (no session), marks
 `recovery_state` `IN_PROGRESS`, lifts every candidate package (ledger ∪ stored policy ∪ audit
-history), lifts their uninstall blocks, checks each with Android, and only if none is still
+history; an app named only in audit entries that are being trimmed is added to the ledger first), lifts their uninstall blocks, checks each with Android, and only if none is still
 suspended or blocked calls
 `clearDeviceOwnerApp`, reads the result back, and marks `COMPLETED`. See the
 [Recovery runbook](RecoveryRunbook.md).

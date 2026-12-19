@@ -7,6 +7,7 @@ import com.lifelens.core.common.time.ElapsedClock
 import com.lifelens.core.database.AppPolicyDao
 import com.lifelens.core.database.AuditLogDao
 import com.lifelens.core.database.AuditLogEntity
+import com.lifelens.core.database.AuditRetention
 import com.lifelens.core.database.HardeningLedgerDao
 import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.database.RecoveryStateDao
@@ -184,11 +185,8 @@ class RecoveryCoordinator @Inject constructor(
         val candidates = sortedSetOf<String>().apply {
             ledgerDao.all().mapTo(this) { it.packageName }
             policyDao.restricted().mapTo(this) { it.packageName }
-            addAll(
-                auditDao.packagesWithActions(
-                    listOf(PolicyRepository.ACTION_SUSPEND, PolicyRepository.ACTION_RECONCILE, PolicyRepository.ACTION_BLOCK_UNINSTALL),
-                ),
-            )
+            // Same list the audit trimming uses, so a trimmed entry's app is in the ledger instead.
+            addAll(auditDao.packagesWithActions(AuditRetention.LIFT_ACTIONS))
         }
         // Stored policy first, so nothing can be re-suspended from it even if we stop halfway.
         policyDao.clearAllRestrictions(clock.nowMillis())

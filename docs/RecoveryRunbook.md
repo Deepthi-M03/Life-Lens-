@@ -206,3 +206,21 @@ How run 2 was driven: with adb cut off, taps and the PIN went through the emulat
 (`event mouse`) and results were read from emulator screenshots, then checked over adb once USB
 debugging was back on. Not covered: real touch input, the cold reboot on levels other than 34,
 physical phones and OEM builds (Milestone 7).
+
+### Audit retention (Milestone 3, stage 6), 2026-12-19
+
+Trimming must never make recovery miss an app. Recovery lifts every app in the ledger, the stored
+policy, or a `SUSPEND` / `RECONCILE` / `BLOCK_UNINSTALL` audit entry; before such an entry is
+trimmed, its app is added to the ledger. Test emulators only (API 29 wiped first).
+
+| Check | Result |
+|---|---|
+| Trimming SQL on the phone's own SQLite (`AuditRetentionDeviceTest`, no Device Owner needed) | API 29 (SQLite 3.22.0) and API 35 (SQLite 3.44.3): OK (2 tests) |
+| API 29, signed release: install `b81dece` (before trimming), provision, set PIN, restrict the test app, then update in place to the new release | Update succeeded; still Device Owner, test app still suspended; LifeLens opened to Status (PIN kept, no setup again); audit tab still lists the earlier `SUSPEND` and `BLOCK_UNINSTALL` entries |
+| Same install after the update | PIN unlock; restriction and Device Owner survive `am crash` + `am kill`; removal with the recovery code: no owner, app unsuspended; both apps uninstalled |
+| API 29, debug builds: `b81dece` provisioned with the test app restricted, then the database grown (via `run-as`) to 1523 entries: 1503 routine, 20 wrong-PIN `RECOVERY` entries, and one old `SUSPEND` for an app no other table knows (as an install from Milestone 1 could have) | Update to the new build kept Device Owner and the restriction; nothing trimmed until the next entry |
+| First entry after the update (unrestricting the test app) | 1020 entries left: routine exactly 1000 (newest), all 20 security entries kept; the old app's entry was trimmed and the app is now in the suspension ledger |
+| Restrict again, then remove with the recovery code | "Done"; no owner, app unsuspended, both apps uninstalled (the extra ledger app is not installed, which recovery treats as nothing to lift) |
+
+Not tested on a device: an install over the 5000 security-entry limit (JVM tests only), and
+recovery resumed after a crash with a trimmed log (the resume path reads the same candidates).
