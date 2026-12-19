@@ -12,6 +12,7 @@ import com.lifelens.core.database.LifeLensDatabase
 import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.database.RecoveryStateEntity
 import com.lifelens.core.security.auth.AuthMethod
+import com.lifelens.core.security.auth.ConfirmCodeResult
 import com.lifelens.core.security.auth.AuthResult
 import com.lifelens.core.security.auth.ParentSecurity
 import com.lifelens.core.security.auth.SetPinResult
@@ -60,7 +61,8 @@ class RecoveryCoordinatorTest {
         sealer = JvmSealer()
         security = ParentSecurity.create(tmp.newFolder("auth"), sealer, ElapsedClock { elapsed }) { 1 }
         val setUp = security.authenticator.setUp(PIN.toCharArray()) as SetPinResult.Done
-        recoveryCode = setUp.recoveryCode!!.copyOf()
+        recoveryCode = setUp.recoveryCode!!.text().toCharArray()
+        assertEquals(ConfirmCodeResult.Active, security.authenticator.confirmRecoveryCode(setUp.recoveryCode!!))
 
         val lock = PolicyLock()
         repository = PolicyRepository(

@@ -35,8 +35,10 @@ class ParentAuthenticatorTest {
     private lateinit var recoveryCode: String
 
     /** A fresh object graph over the same files, as after an app restart. */
-    private fun build(): ParentAuthenticator {
-        val store = CredentialStore(tmp.root, sealer)
+    private fun build(): ParentAuthenticator = buildIn(tmp.root)
+
+    private fun buildIn(dir: java.io.File): ParentAuthenticator {
+        val store = CredentialStore(dir, sealer)
         sessions = ParentSessionManager(clock)
         return ParentAuthenticator(
             credentials = store,
@@ -54,7 +56,8 @@ class ParentAuthenticatorTest {
     fun setUp() {
         auth = build()
         val result = auth.setUp(PIN.toCharArray()) as SetPinResult.Done
-        recoveryCode = String(result.recoveryCode!!)
+        recoveryCode = result.recoveryCode!!.text()
+        assertEquals(ConfirmCodeResult.Active, auth.confirmRecoveryCode(result.recoveryCode!!))
     }
 
     @Test
@@ -95,7 +98,7 @@ class ParentAuthenticatorTest {
         auth.unlock(PIN.toCharArray())
         auth.verifyRecoveryCode("ABCDE-FGHJK-MNPQR-STVWX".toCharArray())
         val authorization = (auth.verifyRecoveryCode(recoveryCode.toCharArray()) as AuthResult.Success).authorization
-        val newCode = String((auth.changePin(authorization, "553201".toCharArray()) as SetPinResult.Done).recoveryCode!!)
+        val newCode = (auth.changePin(authorization, "553201".toCharArray()) as SetPinResult.Done).recoveryCode!!.text()
 
         val text = log.text()
         assertTrue("expected some log output", text.isNotBlank())
@@ -175,14 +178,93 @@ class ParentAuthenticatorTest {
     }
 
     @Test
-    fun `changing the pin with the recovery code rotates the code`() {
+    fun `changing the pin with the recovery code rotates the code once the new one is confirmed`() {
         val authorization = (auth.verifyRecoveryCode(recoveryCode.toCharArray()) as AuthResult.Success).authorization
-        val newCode = String((auth.changePin(authorization, "553201".toCharArray()) as SetPinResult.Done).recoveryCode!!)
+        val issued = (auth.changePin(authorization, "553201".toCharArray()) as SetPinResult.Done).recoveryCode!!
+        val newCode = issued.text()
 
+        assertTrue("PIN changes at once", auth.verifyPin("553201".toCharArray()) is AuthResult.Success)
+        assertTrue("old code works until the new one is confirmed", auth.verifyRecoveryCode(recoveryCode.toCharArray()) is AuthResult.Success)
+        assertTrue(auth.verifyRecoveryCode(newCode.toCharArray()) is AuthResult.Wrong)
+
+        assertEquals(ConfirmCodeResult.Active, auth.confirmRecoveryCode(issued))
         assertTrue(auth.verifyRecoveryCode(recoveryCode.toCharArray()) is AuthResult.Wrong)
         assertTrue(auth.verifyRecoveryCode(newCode.toCharArray()) is AuthResult.Success)
         assertTrue(auth.verifyPin("553201".toCharArray()) is AuthResult.Success)
         assertTrue(auth.verifyPin(PIN.toCharArray()) is AuthResult.Wrong)
+    }
+
+    /** A PIN check older than [ParentAuthenticator.FRESH_AUTH_MILLIS]. */
+    private fun staleAuthorization(): FreshAuthorization {
+        val old = (auth.verifyPin(PIN.toCharArray()) as AuthResult.Success).authorization
+        elapsed += ParentAuthenticator.FRESH_AUTH_MILLIS + 1
+        return old
+    }
+
+    @Test
+    fun `first setup saves nothing until the code is confirmed, and a restart starts over`() {
+        val dir = tmp.newFolder("fresh")
+        val a = buildIn(dir)
+        val issued = (a.setUp(PIN.toCharArray()) as SetPinResult.Done).recoveryCode!!
+
+        assertFalse(a.isSetUp())
+        assertFalse(a.hasRecoveryCode())
+        assertEquals(AuthResult.NotSetUp, a.verifyRecoveryCode(issued.text().toCharArray()))
+        assertTrue("nothing written before confirmation", dir.listFiles().orEmpty().none { it.name.startsWith("pin.sealed") || it.name.startsWith("recovery.verifier") })
+
+        // LifeLens restarts before the parent confirms: the code is gone, setup runs again.
+        val restarted = buildIn(dir)
+        assertEquals(ConfirmCodeResult.Expired, restarted.confirmRecoveryCode(issued))
+        assertFalse(restarted.isSetUp())
+        val again = (restarted.setUp("553201".toCharArray()) as SetPinResult.Done).recoveryCode!!
+        assertEquals(ConfirmCodeResult.Active, restarted.confirmRecoveryCode(again))
+        assertTrue(restarted.isSetUp())
+        assertTrue(restarted.hasRecoveryCode())
+        assertTrue(restarted.verifyPin("553201".toCharArray()) is AuthResult.Success)
+        assertTrue(restarted.verifyRecoveryCode(again.text().toCharArray()) is AuthResult.Success)
+    }
+
+    @Test
+    fun `only the newest code can be confirmed, and only once`() {
+        val a = buildIn(tmp.newFolder("fresh"))
+        val first = (a.setUp(PIN.toCharArray()) as SetPinResult.Done).recoveryCode!!
+        val second = (a.setUp("553201".toCharArray()) as SetPinResult.Done).recoveryCode!!
+
+        assertEquals(ConfirmCodeResult.Expired, a.confirmRecoveryCode(first))
+        assertFalse(a.isSetUp())
+        assertEquals(ConfirmCodeResult.Active, a.confirmRecoveryCode(second))
+        assertEquals(ConfirmCodeResult.Expired, a.confirmRecoveryCode(second))
+        assertTrue("the PIN chosen with the confirmed code wins", a.verifyPin("553201".toCharArray()) is AuthResult.Success)
+        assertTrue(a.verifyRecoveryCode(first.text().toCharArray()) is AuthResult.Wrong)
+    }
+
+    @Test
+    fun `a new recovery code needs a fresh check and replaces the old one only when confirmed`() {
+        assertEquals(NewCodeResult.NotAuthorized, auth.newRecoveryCode(staleAuthorization()))
+
+        val authorization = (auth.verifyPin(PIN.toCharArray()) as AuthResult.Success).authorization
+        val issued = (auth.newRecoveryCode(authorization) as NewCodeResult.Done).code
+        assertEquals("authorization is single-use", NewCodeResult.NotAuthorized, auth.newRecoveryCode(authorization))
+        assertEquals("NewRecoveryCode(hidden)", issued.toString())
+
+        assertTrue(auth.verifyRecoveryCode(recoveryCode.toCharArray()) is AuthResult.Success)
+        assertEquals(ConfirmCodeResult.Active, auth.confirmRecoveryCode(issued))
+        assertTrue(auth.verifyRecoveryCode(recoveryCode.toCharArray()) is AuthResult.Wrong)
+        assertTrue(auth.verifyRecoveryCode(issued.text().toCharArray()) is AuthResult.Success)
+        assertTrue("PIN unchanged", auth.verifyPin(PIN.toCharArray()) is AuthResult.Success)
+    }
+
+    @Test
+    fun `a discarded code can't be confirmed and the old one keeps working`() {
+        val authorization = (auth.verifyPin(PIN.toCharArray()) as AuthResult.Success).authorization
+        val issued = (auth.newRecoveryCode(authorization) as NewCodeResult.Done).code
+
+        auth.discardRecoveryCode(issued)
+        issued.wipe()
+
+        assertTrue(issued.text().all { it == '\u0000' })
+        assertEquals(ConfirmCodeResult.Expired, auth.confirmRecoveryCode(issued))
+        assertTrue(auth.verifyRecoveryCode(recoveryCode.toCharArray()) is AuthResult.Success)
     }
 
     @Test

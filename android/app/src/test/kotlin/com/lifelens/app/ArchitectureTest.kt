@@ -51,6 +51,14 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `PINs are never typed on a keyboard app`() {
+        // Number keyboards are what a PIN text field would use; PINs go through PinEntry instead.
+        assertEquals(emptySet<String>(), filesMatching(Regex("""\bKeyboardType\.(NumberPassword|Number|Phone)\b""")))
+        // The only text field for a secret is the recovery-code field.
+        assertEquals(setOf(SECRET_UI), filesMatching(Regex("""\bPasswordVisualTransformation\b""")))
+    }
+
+    @Test
     fun `only the recovery flow can give up Device Owner`() {
         assertEquals(setOf(RECOVERY_COORDINATOR), filesMatching(Regex("""\bclearDeviceOwner\s*\(|\bclearDeviceOwnerApp\b|\bremoveActiveAdmin\b""")))
     }
@@ -81,6 +89,7 @@ class ArchitectureTest {
     private companion object {
         const val POLICY_REPOSITORY = "com/lifelens/app/data/PolicyRepository.kt"
         const val RECOVERY_COORDINATOR = "com/lifelens/app/data/RecoveryCoordinator.kt"
+        const val SECRET_UI = "com/lifelens/app/ui/parent/SecretUi.kt"
         const val APP_MODULE = "com/lifelens/app/di/AppModule.kt"
     }
 }

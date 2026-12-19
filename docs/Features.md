@@ -27,12 +27,15 @@ compiled but not exercised; **Planned** = not built.
 | Feature | Status | Notes |
 |---|---|---|
 | Parent PIN (6–12 digits, weak PINs refused), stored only as a hash | Verified | [Privacy](Privacy.md) |
-| One-time recovery code (20 characters) | Verified | Shown once at setup |
+| One-time recovery code (20 characters) | Verified | Shown once; becomes active only when the parent confirms it (release build) |
 | 5-minute unlock session; locks on leaving the app or "Lock now" | Verified | |
 | Growing wait after wrong guesses, kept across restarts | Unit-tested | 5 free tries, then 30 s up to 1 h |
 | Change PIN, or reset it with the recovery code | Verified | |
 | Screenshots blocked on secret screens | Verified | |
-| Required PIN setup right after provisioning; in-app PIN pad; new recovery code | Planned | Milestone 3 |
+| LifeLens shows only PIN setup until a PIN exists (no tabs) | Verified (release build) | Device Owner can already be active; nothing can be restricted without a PIN |
+| PIN typed on LifeLens's own number pad, never a keyboard app | Verified (release build) | The recovery code still uses the keyboard (it has letters) |
+| Make a new recovery code with the PIN | Verified (release build) | The old code works until the new one is confirmed |
+| Open LifeLens after setup-wizard (QR) provisioning | Declared, not tested | Needs QR provisioning, Milestone 7 |
 
 ## Removal and recovery
 

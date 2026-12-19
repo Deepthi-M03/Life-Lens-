@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,8 +38,12 @@ import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.security.auth.AuthMethod
 import kotlinx.coroutines.delay
 
+/**
+ * The Parent tab. With [firstRun] it is the whole app until a PIN exists: a welcome text and PIN
+ * setup only, plus removal if a recovery code is somehow stored without a PIN.
+ */
 @Composable
-fun ParentScreen(onOpenRecovery: () -> Unit, viewModel: ParentViewModel = hiltViewModel()) {
+fun ParentScreen(onOpenRecovery: () -> Unit, viewModel: ParentViewModel = hiltViewModel(), firstRun: Boolean = false) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     SecureWindow()
 
@@ -57,18 +62,26 @@ fun ParentScreen(onOpenRecovery: () -> Unit, viewModel: ParentViewModel = hiltVi
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.parent_title), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            stringResource(if (firstRun) R.string.firstrun_title else R.string.parent_title),
+            style = MaterialTheme.typography.headlineSmall,
+        )
         if (state.loading) return@Column
 
+        if (state.busy) CheckingIndicator()
+        state.message?.let { Text(parentMessageText(it), style = MaterialTheme.typography.bodyMedium) }
+
         state.recoveryCode?.let { code ->
-            RecoveryCodeCard(code.text(), onDone = viewModel::acknowledgeRecoveryCode)
+            RecoveryCodeCard(code.text(), forSetup = !state.isSetUp, enabled = !state.busy, onDone = viewModel::acknowledgeRecoveryCode)
             return@Column
         }
         if (state.recoveryPhase == RecoveryPhase.IN_PROGRESS) {
             Banner(stringResource(R.string.parent_recovery_in_progress))
         }
-        if (state.busy) CheckingIndicator()
-        state.message?.let { Text(parentMessageText(it), style = MaterialTheme.typography.bodyMedium) }
+        if (state.isSetUp && !state.hasRecoveryCode) {
+            Banner(stringResource(R.string.parent_no_recovery_code))
+        }
+        if (firstRun) Text(stringResource(R.string.firstrun_help), style = MaterialTheme.typography.bodyMedium)
 
         when {
             !state.isSetUp -> SetUpSection(enabled = !state.busy, onSubmit = viewModel::setUp)
@@ -79,44 +92,38 @@ fun ParentScreen(onOpenRecovery: () -> Unit, viewModel: ParentViewModel = hiltVi
         if (state.isSetUp) {
             HorizontalDivider()
             ChangePinSection(enabled = !state.busy, onSubmit = viewModel::changePin)
+            NewCodeSection(enabled = !state.busy, onSubmit = viewModel::newRecoveryCode)
         }
 
-        HorizontalDivider()
-        Text(stringResource(R.string.parent_remove_title), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.parent_remove_help), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onOpenRecovery) { Text(stringResource(R.string.parent_remove_button)) }
+        // On first run there is nothing to remove with unless a recovery code is stored.
+        if (!firstRun || state.hasRecoveryCode) {
+            HorizontalDivider()
+            Text(stringResource(R.string.parent_remove_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.parent_remove_help), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = onOpenRecovery) { Text(stringResource(R.string.parent_remove_button)) }
+        }
     }
 }
 
 @Composable
 private fun SetUpSection(enabled: Boolean, onSubmit: (CharArray, CharArray) -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
     Text(stringResource(R.string.parent_setup_title), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.parent_setup_help), style = MaterialTheme.typography.bodySmall)
-    SecretField(pin, { pin = it }, stringResource(R.string.field_new_pin), AuthMethod.PIN, enabled)
-    SecretField(confirm, { confirm = it }, stringResource(R.string.field_confirm_pin), AuthMethod.PIN, enabled)
-    Button(
-        enabled = enabled && pin.isNotEmpty() && confirm.isNotEmpty(),
-        onClick = {
-            onSubmit(pin.toCharArray(), confirm.toCharArray())
-            pin = ""; confirm = ""
-        },
-    ) { Text(stringResource(R.string.parent_setup_button)) }
+    PinEntry(
+        prompts = listOf(stringResource(R.string.field_choose_pin), stringResource(R.string.field_choose_pin_again)),
+        submitLabel = stringResource(R.string.parent_setup_button),
+        enabled = enabled,
+    ) { (pin, confirm) -> onSubmit(pin, confirm) }
 }
 
 @Composable
 private fun UnlockSection(enabled: Boolean, onSubmit: (CharArray) -> Unit) {
-    var pin by remember { mutableStateOf("") }
     Text(stringResource(R.string.parent_locked), style = MaterialTheme.typography.titleMedium)
-    SecretField(pin, { pin = it }, stringResource(R.string.field_pin), AuthMethod.PIN, enabled)
-    Button(
-        enabled = enabled && pin.isNotEmpty(),
-        onClick = {
-            onSubmit(pin.toCharArray())
-            pin = ""
-        },
-    ) { Text(stringResource(R.string.parent_unlock_button)) }
+    PinEntry(
+        prompts = listOf(stringResource(R.string.field_pin)),
+        submitLabel = stringResource(R.string.parent_unlock_button),
+        enabled = enabled,
+    ) { (pin) -> onSubmit(pin) }
 }
 
 @Composable
@@ -139,25 +146,41 @@ private fun ChangePinSection(enabled: Boolean, onSubmit: (AuthMethod, CharArray,
         return
     }
     var method by remember { mutableStateOf(AuthMethod.PIN) }
-    var secret by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     Text(stringResource(R.string.parent_change_title), style = MaterialTheme.typography.titleMedium)
-    MethodChooser(method, enabled) { method = it; secret = "" }
-    SecretField(
-        secret, { secret = it },
-        stringResource(if (method == AuthMethod.PIN) R.string.field_current_pin else R.string.field_recovery_code),
-        method, enabled,
-    )
-    SecretField(pin, { pin = it }, stringResource(R.string.field_new_pin), AuthMethod.PIN, enabled)
-    SecretField(confirm, { confirm = it }, stringResource(R.string.field_confirm_pin), AuthMethod.PIN, enabled)
-    Button(
-        enabled = enabled && secret.isNotEmpty() && pin.isNotEmpty() && confirm.isNotEmpty(),
-        onClick = {
-            onSubmit(method, secret.toCharArray(), pin.toCharArray(), confirm.toCharArray())
-            secret = ""; pin = ""; confirm = ""
-        },
-    ) { Text(stringResource(R.string.parent_change_button)) }
+    MethodChooser(method, enabled) { method = it; code = "" }
+    val newPin = stringResource(R.string.field_new_pin)
+    val again = stringResource(R.string.field_confirm_pin)
+    val submit = stringResource(R.string.parent_change_button)
+    // A new key when the method changes, so nothing typed for one method carries over.
+    key(method) {
+        when (method) {
+            AuthMethod.PIN -> PinEntry(listOf(stringResource(R.string.field_current_pin), newPin, again), submit, enabled) {
+                (current, pin, confirm) -> onSubmit(AuthMethod.PIN, current, pin, confirm)
+            }
+            AuthMethod.RECOVERY_CODE -> {
+                RecoveryCodeField(code, { code = it }, stringResource(R.string.field_recovery_code), enabled)
+                PinEntry(listOf(newPin, again), submit, enabled && code.isNotBlank()) { (pin, confirm) ->
+                    onSubmit(AuthMethod.RECOVERY_CODE, code.toCharArray(), pin, confirm)
+                    code = ""
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewCodeSection(enabled: Boolean, onSubmit: (CharArray) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    if (!open) {
+        TextButton(onClick = { open = true }) { Text(stringResource(R.string.parent_new_code_open)) }
+        return
+    }
+    Text(stringResource(R.string.parent_new_code_title), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.parent_new_code_help), style = MaterialTheme.typography.bodySmall)
+    PinEntry(listOf(stringResource(R.string.field_pin)), stringResource(R.string.parent_new_code_button), enabled) { (pin) ->
+        onSubmit(pin)
+    }
 }
 
 @Composable
@@ -175,14 +198,18 @@ fun MethodChooser(method: AuthMethod, enabled: Boolean, onChange: (AuthMethod) -
 }
 
 @Composable
-private fun RecoveryCodeCard(code: String, onDone: () -> Unit) {
+private fun RecoveryCodeCard(code: String, forSetup: Boolean, enabled: Boolean, onDone: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.code_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.code_help), style = MaterialTheme.typography.bodyMedium)
             Text(code, fontFamily = FontFamily.Monospace, fontSize = 22.sp)
             Text(stringResource(R.string.code_warning), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = onDone) { Text(stringResource(R.string.code_done)) }
+            Text(
+                stringResource(if (forSetup) R.string.code_not_active_setup else R.string.code_not_active_new),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = onDone, enabled = enabled) { Text(stringResource(R.string.code_done)) }
         }
     }
 }
@@ -201,6 +228,9 @@ private fun parentMessageText(message: ParentMessage): String = when (message) {
     ParentMessage.PinsDoNotMatch -> stringResource(R.string.pin_mismatch)
     ParentMessage.PinSetUp -> stringResource(R.string.msg_pin_set_up)
     ParentMessage.PinChanged -> stringResource(R.string.msg_pin_changed)
+    ParentMessage.NewCodeActive -> stringResource(R.string.msg_new_code_active)
+    is ParentMessage.CodeExpired ->
+        stringResource(if (message.duringSetup) R.string.msg_code_expired_setup else R.string.msg_code_expired_new)
     ParentMessage.Unlocked -> stringResource(R.string.msg_unlocked)
     ParentMessage.Locked -> stringResource(R.string.msg_locked)
     ParentMessage.TryAgain -> stringResource(R.string.msg_try_again)

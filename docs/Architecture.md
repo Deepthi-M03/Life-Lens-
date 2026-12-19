@@ -79,7 +79,7 @@ Full version: [ThreatModel.md](ThreatModel.md).
 | Parent loses the PIN | Mitigated | Recovery code (M2) |
 | Uninstall / reinstall of a restricted app | Mitigated | Restricted apps are uninstall-blocked (verified, M3); restrictions re-checked on boot, updates and every 15 minutes |
 | Extra users, safe mode, USB debugging, factory reset | **Open** | Hardening restrictions in release builds (M3; factory reset needs a decision) |
-| Keylogger keyboard captures the PIN | **Open** | In-app PIN pad, permitted keyboards (M3) |
+| Keylogger keyboard captures the PIN | Mitigated | In-app PIN pad (M3, verified); permitted keyboards (M3 stage 4) |
 | Uninstalling LifeLens | Mitigated | Android refuses it for the active Device Owner (verified with a release build, M3) |
 | Policy data tampering via backup | Mitigated | `allowBackup=false` |
 | Photo/screen spoofing of the age check | N/A yet | Active liveness challenges (M4); still not foolproof |

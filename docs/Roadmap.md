@@ -72,7 +72,7 @@ Not done or not verified in M2:
   get in the way of recovery while it is new. Moved to Milestone 3.
 * Recovery with a **release** build (only a `testOnly` debug build was tested), uninstall after
   recovery, uninstall of the active Device Owner, physical phones.
-* "Issue a new recovery code" with the PIN; `setShortSupportMessage` for the block dialog.
+* "Issue a new recovery code" with the PIN (done in M3 stage 3); `setShortSupportMessage` for the block dialog.
 * CI runs unit tests, lint and the debug build on every PR (passed for PR #2), but no device tests.
 
 ## Milestone 3: Enforcement integrity and release readiness (in progress, `feature/m3-enforcement-integrity`)
@@ -86,7 +86,7 @@ hardening step makes a failed recovery more costly.
 | 0 | Docs match the code; CI builds the release variant | Every doc claim backed by code or evidence; `assembleRelease lintRelease` in CI | **Done**: release build and release lint pass locally and in CI (run for `ba49785`); R8 keeps the admin receiver and provisioning activities |
 | 1 | Prove recovery on a signed, non-`testOnly` release build | Device Owner set, uninstall refused, suspend works, PIN and recovery code each remove Device Owner, app then uninstalls, same-key update keeps Device Owner | **Done** on one API 36 emulator, two wipes (2026-12-18): all met; other-key update refused. Found and fixed an R8-only audit bug. Evidence: [Recovery runbook](RecoveryRunbook.md#release-build-milestone-3-stage-1-2026-12-18). Instrumented tests still run on the debug build only |
 | 2 | Close the uninstall-and-reinstall bypass | Restricted apps can't be uninstalled; reinstalled apps are restricted again; re-check on boot, package changes and periodically; recovery lifts uninstall blocks | **Done** (2026-12-18, release build, one wipe): uninstall refused by adb and Settings; re-check verified on boot, LifeLens update, forced periodic run and app updates (install broadcasts are held back while LifeLens is in the background); removal lifted the block and both apps then uninstalled. Reinstall re-restriction is unit-tested only (can't happen while the block works). 148/148 unit tests; mutation check passed |
-| 3 | First use and PIN entry | No path with Device Owner active and no PIN; in-app PIN pad (no system keyboard); new recovery code with the PIN; a code is active only once acknowledged | Not started |
+| 3 | First use and PIN entry | No path with Device Owner active and no PIN; in-app PIN pad (no system keyboard); new recovery code with the PIN; a code is active only once acknowledged | **Done** (2026-12-19, release build): first-run gate, pad, new code and confirmation verified on the emulator, including crashes before confirming; removal with the PIN on the pad. 159/159 unit tests; 3 mutants caught |
 | 4 | Hardening restrictions, release builds only | Extra users, safe boot, debugging, permitted keyboards and accessibility services; recorded before applying; recovery clears and verifies each. Factory reset and blocking new apps by default need a decision | Not started |
 | 5 | Compatibility | Device tests and release recovery pass on Android 10–15 emulators (API 29–35) and API 36 | Not started |
 | 6 | Audit retention | Bounded audit log that keeps security and recovery entries; non-destructive Room v2 → v3 migration | Not started |

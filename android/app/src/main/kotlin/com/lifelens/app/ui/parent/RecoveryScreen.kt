@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,23 +64,29 @@ fun RecoveryScreen(onBack: () -> Unit, viewModel: RecoveryViewModel = hiltViewMo
         val enabled = !state.busy
 
         MethodChooser(state.method, enabled) { viewModel.setMethod(it); secret = "" }
-        SecretField(
-            secret, { secret = it },
-            stringResource(if (state.method == AuthMethod.PIN) R.string.field_pin else R.string.field_recovery_code),
-            state.method, enabled,
-        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = confirmed, onCheckedChange = { confirmed = it }, enabled = enabled)
             Text(stringResource(R.string.recovery_confirm), style = MaterialTheme.typography.bodySmall)
         }
-        Button(
-            enabled = enabled && confirmed && secret.isNotEmpty(),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            onClick = {
-                viewModel.recover(secret.toCharArray())
-                secret = ""
-            },
-        ) { Text(stringResource(R.string.recovery_button)) }
+        key(state.method) {
+            when (state.method) {
+                // The PIN goes through LifeLens's own pad, never a keyboard app.
+                AuthMethod.PIN -> PinEntry(
+                    listOf(stringResource(R.string.field_pin)), stringResource(R.string.recovery_button), enabled && confirmed,
+                ) { (pin) -> viewModel.recover(pin) }
+                AuthMethod.RECOVERY_CODE -> {
+                    RecoveryCodeField(secret, { secret = it }, stringResource(R.string.field_recovery_code), enabled)
+                    Button(
+                        enabled = enabled && confirmed && secret.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        onClick = {
+                            viewModel.recover(secret.toCharArray())
+                            secret = ""
+                        },
+                    ) { Text(stringResource(R.string.recovery_button)) }
+                }
+            }
+        }
 
         if (state.busy) CheckingIndicator()
         state.result?.let { Text(recoveryResultText(it, state.method), style = MaterialTheme.typography.bodyMedium) }

@@ -32,7 +32,9 @@ encrypted by LifeLens; it relies on Android's file-based encryption.
 ### Never stored
 
 * **The PIN or the recovery code.** Only salted PBKDF2-HMAC-SHA256 hashes (16-byte salt, at least
-  210,000 iterations) are kept. The recovery code is shown once and not kept in readable form.
+  210,000 iterations) are kept. The recovery code is shown once and not kept in readable form;
+  until the parent confirms it, its hash (and on first setup the PIN's) is held only in memory.
+  PINs are typed on LifeLens's own pad, so no keyboard app sees them.
 * Images, face crops, face embeddings or age estimates (no camera code exists yet; ADR-0004 applies
   when it does).
 * App usage time. The Apps tab reads the last 24 hours from Android's Usage access, if the user

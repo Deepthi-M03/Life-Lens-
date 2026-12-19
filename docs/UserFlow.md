@@ -7,13 +7,17 @@ Screen and button names match the app.
 
 1. Wipe the phone or emulator; add no accounts.
 2. Install LifeLens and make it Device Owner with adb ([Provisioning](Provisioning.md)).
-3. Open LifeLens. **Status** shows Device Owner **Active**.
-4. **Parent** tab → **Set a parent PIN**: 6–12 digits; repeated digits and runs are refused.
+3. LifeLens opens (the provisioning script starts it) on **Welcome to LifeLens**: until a PIN is
+   set it shows only PIN setup, with no tabs.
+4. Type a PIN on LifeLens's own number pad (6–12 digits; repeated digits and runs are refused),
+   then the same PIN again.
 5. LifeLens shows **Your recovery code** once. Write it down away from the phone, then tap
-   **I have written it down**.
+   **I have written it down**. Only then are the PIN and the code saved; if LifeLens is closed or
+   crashes before that, nothing was saved and setup starts again.
+6. The tabs appear. **Status** shows Device Owner **Active**.
 
-> Gap: until a PIN is set, whoever opens LifeLens first sets it. Milestone 3 makes PIN setup part of
-> provisioning.
+> Still trust on first use: whoever opens LifeLens first after provisioning sets the PIN, so set it
+> straight away.
 
 ## 2. Restrict an app (parent)
 
@@ -36,7 +40,11 @@ Every attempt, including refused ones, is in the **Audit log** tab.
 ## 4. Change or reset the PIN (parent)
 
 **Parent** → **Change PIN, or reset a forgotten PIN with the recovery code** → choose PIN or
-recovery code → enter the new PIN twice. LifeLens locks afterwards.
+recovery code → enter the new PIN twice on the pad. LifeLens locks afterwards. Using the recovery
+code also shows a new code; the used one keeps working until you confirm the new one.
+
+**Parent** → **Make a new recovery code** → PIN → write the new code down → **I have written it
+down**. The old code stops working only at that moment.
 
 ## 5. Remove LifeLens (parent)
 
@@ -49,5 +57,5 @@ and only then stops being Device Owner. Details and troubleshooting:
 
 | Flow | Milestone |
 |---|---|
-| Set-up wizard / QR provisioning with PIN setup built in | 3 (PIN), 7 (QR) |
+| Set-up wizard / QR provisioning, opening straight on PIN setup | 7 |
 | Child asks for access → camera check → age group → time-limited unlock, PIN fallback when unsure | 4–6 |

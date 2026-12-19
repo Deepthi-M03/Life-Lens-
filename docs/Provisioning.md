@@ -26,6 +26,9 @@ third-party app can hold, so read this page before provisioning anything.
 .\tools\provision-emulator.ps1 -WipeAvd Pixel_6 -Release
 ```
 
+The script ends by opening LifeLens, which shows only PIN setup until a PIN is set: set it straight
+away (whoever opens LifeLens first sets the PIN).
+
 ### Release signing
 
 `android/app/build.gradle.kts` signs the release build only when these environment variables are

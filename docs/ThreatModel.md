@@ -67,9 +67,11 @@ counter: not guessable.
 | **Late re-checks** | Android defers install broadcasts to LifeLens while it is in the background, so in the background a lost restriction is re-applied by the 15-minute job, which Android may delay when idle | Accepted: the uninstall block prevents the main cause |
 | **Release-build recovery** | Verified 2026-12-18 with a signed release build (`testOnlyAdmin=false`), PIN and recovery code, on one API 36 emulator | Other Android versions: Milestone 3, stage 5 |
 | Physical phones, OEM builds, Android 10–15 | Everything above ran on one API 36 emulator | Android 10–15 emulators: Milestone 3, stage 5. Physical phones and OEM builds: Milestone 7 |
-| PIN in a Compose `String` while typing | Can't be wiped from memory | Accepted; cleared from the field after submit |
-| Recovery code lost if Android kills LifeLens while it is on screen | The parent never sees it; a new one is issued only by using the old one | "Issue a new recovery code" with the PIN: Milestone 3, stage 3 |
+| Recovery code in a Compose `String` while typing | Can't be wiped from memory | Accepted; cleared from the field after submit. PINs are now held in a wipeable `CharArray` on the in-app pad |
+| Recovery code lost if Android kills LifeLens while it is on screen | Closed: a new code is active only once confirmed, so the previous code (or, on first setup, nothing) stays in force; verified on the emulator by crashing LifeLens mid-display | — |
+| A keyboard app records the PIN | Closed for the PIN: it is typed on LifeLens's own pad (architecture test: no number keyboard anywhere). The recovery code still uses the keyboard, as a password field | Permitted keyboards: stage 4 |
 | Tampering with `lifelens.db` | Setting the marker to `IN_PROGRESS` makes startup lift restrictions | Needs root or app-sandbox access (out of scope); `allowBackup=false` |
 | Audit log is not tamper-evident | Same | Out of scope |
-| Recovery needs a PIN to exist | If no PIN was ever set, recovery says "not set up" and the first person to set a PIN controls LifeLens | Same as today's trust-on-first-use setup; provisioning should set the PIN immediately |
-| One unexplained UI glitch | Once, ticking the recovery checkbox with the keyboard open cleared the PIN field (not reproduced in 4 tries) | Watch for it; harmless (retype) |
+| Trust on first use | Until a PIN is set, LifeLens shows only PIN setup, and whoever opens it first sets the PIN. The provisioning script opens LifeLens right away | QR provisioning: Milestone 7 |
+| One unexplained UI glitch (M2) | Once, ticking the recovery checkbox with the keyboard open cleared the PIN field | Gone with the PIN field: PINs now use the pad |
+| **Force-stop** of LifeLens | Refused by Android for the Device Owner ("Ignoring request to force stop protected package", release build, M3 stage 3) | — |

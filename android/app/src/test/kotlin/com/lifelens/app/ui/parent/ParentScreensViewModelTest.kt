@@ -80,6 +80,7 @@ class ParentScreensViewModelTest {
         advanceUntilIdle()
         val code = parent.state.value.recoveryCode!!.text()
         parent.acknowledgeRecoveryCode()
+        advanceUntilIdle()
         return code
     }
 
@@ -104,21 +105,61 @@ class ParentScreensViewModelTest {
     }
 
     @Test
-    fun `setup - shows a working recovery code once, then forgets it`() = runTest(dispatcher) {
+    fun `setup - shows the recovery code, and saves PIN and code only when it is confirmed`() = runTest(dispatcher) {
         parent.setUp(PIN.toCharArray(), PIN.toCharArray()); advanceUntilIdle()
 
         val state = parent.state.value
-        assertTrue(state.isSetUp)
-        assertEquals(ParentMessage.PinSetUp, state.message)
+        assertFalse("nothing saved yet", state.isSetUp)
+        assertFalse(security.authenticator.isSetUp())
+        assertNull(state.message)
         val display = state.recoveryCode!!
         val code = display.text()
         assertTrue(Regex("[0-9A-Z]{5}(-[0-9A-Z]{5}){3}").matches(code))
-        assertEquals("RecoveryCodeDisplay(hidden)", display.toString())
+        assertEquals("NewRecoveryCode(hidden)", display.toString())
 
-        parent.acknowledgeRecoveryCode()
+        parent.acknowledgeRecoveryCode(); advanceUntilIdle()
         assertNull(parent.state.value.recoveryCode)
+        assertTrue(parent.state.value.isSetUp)
+        assertTrue(parent.state.value.hasRecoveryCode)
+        assertEquals(ParentMessage.PinSetUp, parent.state.value.message)
         assertTrue(display.text().all { it == '\u0000' })
         assertTrue(security.authenticator.verifyRecoveryCode(code.toCharArray()) is AuthResult.Success)
+        assertTrue(security.authenticator.verifyPin(PIN.toCharArray()) is AuthResult.Success)
+    }
+
+    @Test
+    fun `setup - a code replaced by a newer setup can't be confirmed, and nothing is saved`() = runTest(dispatcher) {
+        parent.setUp(PIN.toCharArray(), PIN.toCharArray()); advanceUntilIdle()
+        // Another screen (or the first-run gate) starts setup again.
+        val other = ParentViewModel(security.authenticator, security.sessions, coordinator, dispatcher)
+        other.setUp(NEW_PIN.toCharArray(), NEW_PIN.toCharArray()); advanceUntilIdle()
+
+        parent.acknowledgeRecoveryCode(); advanceUntilIdle()
+
+        assertEquals(ParentMessage.CodeExpired(duringSetup = true), parent.state.value.message)
+        assertNull(parent.state.value.recoveryCode)
+        assertFalse(parent.state.value.isSetUp)
+        assertFalse(security.authenticator.isSetUp())
+    }
+
+    @Test
+    fun `new recovery code - needs the PIN, and replaces the old code only when confirmed`() = runTest(dispatcher) {
+        val oldCode = setUpPin()
+
+        parent.newRecoveryCode("000111".toCharArray()); advanceUntilIdle()
+        assertTrue((parent.state.value.message as ParentMessage.Auth).result is AuthResult.Wrong)
+        assertNull(parent.state.value.recoveryCode)
+
+        val pin = PIN.toCharArray()
+        parent.newRecoveryCode(pin); advanceUntilIdle()
+        assertTrue("PIN zeroed", pin.all { it == '\u0000' })
+        val newCode = parent.state.value.recoveryCode!!.text()
+        assertTrue(security.authenticator.verifyRecoveryCode(oldCode.toCharArray()) is AuthResult.Success)
+
+        parent.acknowledgeRecoveryCode(); advanceUntilIdle()
+        assertEquals(ParentMessage.NewCodeActive, parent.state.value.message)
+        assertTrue(security.authenticator.verifyRecoveryCode(oldCode.toCharArray()) is AuthResult.Wrong)
+        assertTrue(security.authenticator.verifyRecoveryCode(newCode.toCharArray()) is AuthResult.Success)
     }
 
     @Test
@@ -163,7 +204,11 @@ class ParentScreensViewModelTest {
         val newCode = parent.state.value.recoveryCode!!.text()
         assertTrue(newCode != oldCode)
         assertTrue(security.authenticator.verifyPin(NEW_PIN.toCharArray()) is AuthResult.Success)
+        assertTrue("old code works until the new one is confirmed", security.authenticator.verifyRecoveryCode(oldCode.toCharArray()) is AuthResult.Success)
+
+        parent.acknowledgeRecoveryCode(); advanceUntilIdle()
         assertTrue(security.authenticator.verifyRecoveryCode(oldCode.toCharArray()) is AuthResult.Wrong)
+        assertTrue(security.authenticator.verifyRecoveryCode(newCode.toCharArray()) is AuthResult.Success)
     }
 
     @Test

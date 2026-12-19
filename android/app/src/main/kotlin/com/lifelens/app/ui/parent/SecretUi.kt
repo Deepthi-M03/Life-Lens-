@@ -64,26 +64,26 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Masked input for a PIN or recovery code. The caller keeps the text in plain `remember`
- * (never `rememberSaveable`, which would write it into the saved-state bundle) and clears it
- * right after submitting.
+ * Masked input for the recovery code. PINs never use this: they go through [PinEntry], so no
+ * keyboard app sees them. The recovery code has letters, so it needs the keyboard; the
+ * password input type asks keyboards not to learn or suggest it. The caller keeps the text in
+ * plain `remember` (never `rememberSaveable`, which would write it into the saved-state bundle)
+ * and clears it right after submitting.
  */
 @Composable
-fun SecretField(value: String, onValueChange: (String) -> Unit, label: String, method: AuthMethod, enabled: Boolean) {
+fun RecoveryCodeField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean) {
     OutlinedTextField(
         value = value,
-        onValueChange = { new ->
-            onValueChange(if (method == AuthMethod.PIN) new.filter(Char::isDigit).take(12) else new.take(32))
-        },
+        onValueChange = { onValueChange(it.take(32)) },
         label = { Text(label) },
         singleLine = true,
         enabled = enabled,
         visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = if (method == AuthMethod.PIN) {
-            KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false)
-        } else {
-            KeyboardOptions(keyboardType = KeyboardType.Password, capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false)
-        },
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            capitalization = KeyboardCapitalization.Characters,
+            autoCorrectEnabled = false,
+        ),
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -25,6 +25,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Android opens this after setup-wizard (QR) provisioning, so the parent lands on
+                 PIN setup. Declared only: exercised with QR provisioning in Milestone 7. -->
+            <intent-filter>
+                <action android:name="android.app.action.PROVISIONING_SUCCESSFUL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Restriction re-checks: see com.lifelens.app.guard.RestrictionGuard. -->

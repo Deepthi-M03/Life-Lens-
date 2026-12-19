@@ -7,6 +7,9 @@ import com.lifelens.app.di.IoDispatcher
 import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.security.auth.AuthMethod
 import com.lifelens.core.security.auth.AuthResult
+import com.lifelens.core.security.auth.ConfirmCodeResult
+import com.lifelens.core.security.auth.NewCodeResult
+import com.lifelens.core.security.auth.NewRecoveryCode
 import com.lifelens.core.security.auth.ParentAuthenticator
 import com.lifelens.core.security.auth.SetPinResult
 import com.lifelens.core.security.pin.PinProblem
@@ -21,13 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-/** A recovery code to show once. Not a data class: it is never compared or logged. [wipe] zeroes it. */
-class RecoveryCodeDisplay(private val code: CharArray) {
-    fun text(): String = String(code)
-    fun wipe() = code.fill('\u0000')
-    override fun toString() = "RecoveryCodeDisplay(hidden)"
-}
-
 sealed interface ParentMessage {
     /** A failed PIN or recovery-code check (never [AuthResult.Success]). */
     data class Auth(val result: AuthResult, val method: AuthMethod) : ParentMessage
@@ -35,6 +31,10 @@ sealed interface ParentMessage {
     data object PinsDoNotMatch : ParentMessage
     data object PinSetUp : ParentMessage
     data object PinChanged : ParentMessage
+    data object NewCodeActive : ParentMessage
+
+    /** A shown code could not be confirmed (LifeLens restarted, or a newer code replaced it). */
+    data class CodeExpired(val duringSetup: Boolean) : ParentMessage
     data object Unlocked : ParentMessage
     data object Locked : ParentMessage
 
@@ -45,10 +45,13 @@ sealed interface ParentMessage {
 data class ParentUiState(
     val loading: Boolean = true,
     val isSetUp: Boolean = false,
+    /** False only if the stored recovery code is missing or damaged. */
+    val hasRecoveryCode: Boolean = true,
     val sessionRemainingMillis: Long = 0,
     /** A slow PBKDF2 check or setup is running. Inputs are disabled meanwhile. */
     val busy: Boolean = false,
-    val recoveryCode: RecoveryCodeDisplay? = null,
+    /** A new code to show once. It is not active until [ParentViewModel.acknowledgeRecoveryCode]. */
+    val recoveryCode: NewRecoveryCode? = null,
     val recoveryPhase: RecoveryPhase? = null,
     val message: ParentMessage? = null,
 ) {
@@ -56,9 +59,9 @@ data class ParentUiState(
 }
 
 /**
- * Parent PIN setup, unlock/lock and PIN change. Every secret passed in is zeroed after use.
- * Unlocking only starts a session; the PIN check that protects restrictions happens again
- * (as a session check) inside PolicyRepository.
+ * Parent PIN setup, unlock/lock, PIN change and new recovery codes. Every secret passed in is
+ * zeroed after use. Unlocking only starts a session; the PIN check that protects restrictions
+ * happens again (as a session check) inside PolicyRepository.
  */
 @HiltViewModel
 class ParentViewModel @Inject constructor(
@@ -73,11 +76,14 @@ class ParentViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
-            val setUp = withContext(io) { authenticator.isSetUp() }
+            val (setUp, hasCode) = withContext(io) { authenticator.isSetUp() to authenticator.hasRecoveryCode() }
             val phase = recovery.currentState()?.phase
             // Messages are dropped on return: "Unlocked." would be wrong after leaving the app locked it.
             _state.update {
-                it.copy(loading = false, isSetUp = setUp, recoveryPhase = phase, sessionRemainingMillis = sessions.remainingMillis(), message = null)
+                it.copy(
+                    loading = false, isSetUp = setUp, hasRecoveryCode = hasCode, recoveryPhase = phase,
+                    sessionRemainingMillis = sessions.remainingMillis(), message = null,
+                )
             }
         }
     }
@@ -87,10 +93,11 @@ class ParentViewModel @Inject constructor(
         _state.update { it.copy(sessionRemainingMillis = sessions.remainingMillis()) }
     }
 
+    /** First setup. Nothing is saved until the parent confirms the recovery code shown next. */
     fun setUp(pin: CharArray, confirm: CharArray) = slow(pin, confirm) {
         if (!pin.contentEquals(confirm)) return@slow ParentMessage.PinsDoNotMatch to null
         when (val r = authenticator.setUp(pin)) {
-            is SetPinResult.Done -> ParentMessage.PinSetUp to r.recoveryCode
+            is SetPinResult.Done -> null to r.recoveryCode
             is SetPinResult.Rejected -> ParentMessage.PinRejected(r.problem) to null
             SetPinResult.AlreadySetUp, SetPinResult.NotAuthorized -> ParentMessage.TryAgain to null
         }
@@ -110,7 +117,8 @@ class ParentViewModel @Inject constructor(
 
     /**
      * Sets a new PIN after checking the current PIN, or the recovery code when the PIN is
-     * forgotten. Using the recovery code replaces it; the new code is shown once.
+     * forgotten. Using the recovery code also makes a new code, shown once; the used one keeps
+     * working until the new one is confirmed.
      */
     fun changePin(method: AuthMethod, secret: CharArray, newPin: CharArray, confirm: CharArray) = slow(secret, newPin, confirm) {
         if (!newPin.contentEquals(confirm)) return@slow ParentMessage.PinsDoNotMatch to null
@@ -126,20 +134,56 @@ class ParentViewModel @Inject constructor(
         }
     }
 
-    /** The parent confirmed they wrote the code down: forget it. */
+    /** Makes a new recovery code after checking the PIN. The current code works until it is confirmed. */
+    fun newRecoveryCode(pin: CharArray) = slow(pin) {
+        val auth = authenticator.verifyPin(pin)
+        if (auth !is AuthResult.Success) return@slow ParentMessage.Auth(auth, AuthMethod.PIN) to null
+        when (val r = authenticator.newRecoveryCode(auth.authorization)) {
+            is NewCodeResult.Done -> null to r.code
+            NewCodeResult.NotAuthorized -> ParentMessage.TryAgain to null
+        }
+    }
+
+    /**
+     * The parent confirmed they wrote the code down: make it the active code (on first setup,
+     * this also saves the PIN), then forget it.
+     */
     fun acknowledgeRecoveryCode() {
-        _state.value.recoveryCode?.wipe()
-        _state.update { it.copy(recoveryCode = null) }
+        val code = _state.value.recoveryCode ?: return
+        if (_state.value.busy) return
+        val duringSetup = !_state.value.isSetUp
+        _state.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val result = try {
+                withContext(io) { authenticator.confirmRecoveryCode(code) }
+            } finally {
+                code.wipe()
+            }
+            val message = when (result) {
+                ConfirmCodeResult.Active -> if (duringSetup) ParentMessage.PinSetUp else ParentMessage.NewCodeActive
+                ConfirmCodeResult.Expired -> ParentMessage.CodeExpired(duringSetup)
+            }
+            val (setUp, hasCode) = withContext(io) { authenticator.isSetUp() to authenticator.hasRecoveryCode() }
+            _state.update {
+                it.copy(busy = false, recoveryCode = null, isSetUp = setUp, hasRecoveryCode = hasCode, message = message)
+            }
+        }
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }
 
     override fun onCleared() {
-        _state.value.recoveryCode?.wipe()
+        _state.value.recoveryCode?.let {
+            authenticator.discardRecoveryCode(it)
+            it.wipe()
+        }
     }
 
-    /** Runs a slow check off the main thread with a busy indicator, then zeroes every secret. */
-    private fun slow(vararg secrets: CharArray, block: () -> Pair<ParentMessage, CharArray?>) {
+    /**
+     * Runs a slow check off the main thread with a busy indicator, then zeroes every secret.
+     * A new code returned by [block] replaces (and wipes) any code still on screen.
+     */
+    private fun slow(vararg secrets: CharArray, block: () -> Pair<ParentMessage?, NewRecoveryCode?>) {
         if (_state.value.busy) {
             secrets.forEach { it.fill('\u0000') }
             return
@@ -151,13 +195,15 @@ class ParentViewModel @Inject constructor(
             } finally {
                 secrets.forEach { it.fill('\u0000') }
             }
-            val setUp = withContext(io) { authenticator.isSetUp() }
+            val (setUp, hasCode) = withContext(io) { authenticator.isSetUp() to authenticator.hasRecoveryCode() }
+            if (code != null) _state.value.recoveryCode?.wipe()
             _state.update {
                 it.copy(
                     busy = false,
                     isSetUp = setUp,
+                    hasRecoveryCode = hasCode,
                     message = message,
-                    recoveryCode = code?.let(::RecoveryCodeDisplay) ?: it.recoveryCode,
+                    recoveryCode = code ?: it.recoveryCode,
                     sessionRemainingMillis = sessions.remainingMillis(),
                 )
             }

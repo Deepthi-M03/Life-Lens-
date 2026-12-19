@@ -51,7 +51,7 @@
     <string name="parent_title">Parent controls</string>
     <string name="parent_checking">Checking… this takes a moment.</string>
     <string name="parent_setup_title">Set a parent PIN</string>
-    <string name="parent_setup_help">The PIN is needed to change any restriction. Use 6 to 12 digits; repeated digits (111111) and runs (123456) are not allowed. You will get a recovery code next: keep it somewhere safe, away from this phone.</string>
+    <string name="parent_setup_help">The PIN is needed to change any restriction. Use 6 to 12 digits; repeated digits (111111) and runs (123456) are not allowed. You will get a recovery code next: keep it somewhere safe, away from this phone. Nothing is saved until you confirm you have written the code down.</string>
     <string name="parent_setup_button">Set PIN</string>
     <string name="parent_locked">Locked</string>
     <string name="parent_unlock_button">Unlock</string>
@@ -60,12 +60,21 @@
     <string name="parent_change_open">Change PIN, or reset a forgotten PIN with the recovery code</string>
     <string name="parent_change_title">Change PIN</string>
     <string name="parent_change_button">Change PIN</string>
+    <string name="parent_new_code_open">Make a new recovery code</string>
+    <string name="parent_new_code_title">New recovery code</string>
+    <string name="parent_new_code_help">Enter the PIN. The new code replaces the current one only once you confirm you have written it down; until then the current code keeps working.</string>
+    <string name="parent_new_code_button">Make new code</string>
+    <string name="parent_no_recovery_code">No working recovery code is stored. Make a new one below: without it, LifeLens can\'t be removed if the PIN is forgotten.</string>
+    <string name="firstrun_title">Welcome to LifeLens</string>
+    <string name="firstrun_help">Set the parent PIN before handing this phone to a child. Until a PIN is set, LifeLens can\'t be used.</string>
     <string name="parent_remove_title">Remove LifeLens</string>
     <string name="parent_remove_help">Lifts every restriction and stops LifeLens managing this phone, so it can be uninstalled. Works with the PIN or the recovery code.</string>
     <string name="parent_remove_button">Remove LifeLens…</string>
     <string name="parent_recovery_in_progress">Removal has started: restrictions can no longer be changed. Open “Remove LifeLens” to finish it.</string>
     <string name="field_pin">PIN</string>
     <string name="field_current_pin">Current PIN</string>
+    <string name="field_choose_pin">Choose a PIN</string>
+    <string name="field_choose_pin_again">Enter the same PIN again</string>
     <string name="field_new_pin">New PIN</string>
     <string name="field_confirm_pin">New PIN again</string>
     <string name="field_recovery_code">Recovery code</string>
@@ -76,7 +85,16 @@
     <string name="code_title">Your recovery code</string>
     <string name="code_help">Write this down and keep it away from this phone. It is the only way to remove LifeLens or reset the PIN if the PIN is forgotten.</string>
     <string name="code_warning">It is shown only now. LifeLens keeps no readable copy, and screenshots of this screen are blocked.</string>
+    <string name="code_not_active_setup">Setup finishes, and the PIN and this code start working, only when you tap the button below.</string>
+    <string name="code_not_active_new">This code starts working, and the old one stops, only when you tap the button below.</string>
     <string name="code_done">I have written it down</string>
+    <string name="pin_pad_next">Next</string>
+    <string name="pin_pad_delete">Delete last digit</string>
+    <string name="pin_pad_start_over">Start over</string>
+    <plurals name="pin_pad_entered">
+        <item quantity="one">%d digit entered</item>
+        <item quantity="other">%d digits entered</item>
+    </plurals>
     <string name="pin_mismatch">The two new PINs are different.</string>
     <string name="pin_too_short">The PIN needs at least 6 digits.</string>
     <string name="pin_too_long">The PIN can have at most 12 digits.</string>
@@ -87,6 +105,9 @@
     <string name="msg_pin_changed">PIN changed. LifeLens is locked.</string>
     <string name="msg_unlocked">Unlocked. Restrictions can be changed in the Apps tab.</string>
     <string name="msg_locked">Locked.</string>
+    <string name="msg_new_code_active">New recovery code saved. The old one no longer works.</string>
+    <string name="msg_code_expired_setup">Setup was interrupted, so nothing was saved. Please choose the PIN again.</string>
+    <string name="msg_code_expired_new">That code was not saved (LifeLens restarted, or a newer code was made). The previous code still works.</string>
     <string name="msg_try_again">That took too long. Please try again.</string>
     <string name="auth_wrong">Wrong %1$s.</string>
     <string name="auth_wrong_wait">Wrong %1$s. Try again in %2$s.</string>

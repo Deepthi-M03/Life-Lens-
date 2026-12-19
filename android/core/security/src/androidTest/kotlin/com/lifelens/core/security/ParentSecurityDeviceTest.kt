@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.lifelens.core.common.time.ElapsedClock
 import com.lifelens.core.common.time.SystemBootCounter
 import com.lifelens.core.security.auth.AuthResult
+import com.lifelens.core.security.auth.ConfirmCodeResult
 import com.lifelens.core.security.auth.ParentSecurity
 import com.lifelens.core.security.auth.SetPinResult
 import com.lifelens.core.security.seal.AndroidKeystoreSealer
@@ -58,9 +59,9 @@ class ParentSecurityDeviceTest {
     fun setupUnlockAndRestart_withCalibratedCost() {
         val security = graph()
         val start = SystemClock.elapsedRealtime()
-        val setup = security.authenticator.setUp(PIN.toCharArray())
+        val code = setUpConfirmed(security)
         val setupMillis = SystemClock.elapsedRealtime() - start
-        assertTrue(setup is SetPinResult.Done)
+        assertTrue(code.isNotEmpty())
 
         val t0 = SystemClock.elapsedRealtime()
         assertTrue(security.authenticator.unlock(PIN.toCharArray()) is AuthResult.Success)
@@ -79,7 +80,7 @@ class ParentSecurityDeviceTest {
     @Test
     fun lockoutPersistsOnDisk() {
         val security = graph()
-        security.authenticator.setUp(PIN.toCharArray())
+        setUpConfirmed(security)
         repeat(5) { security.authenticator.unlock("000001".toCharArray()) }
         assertEquals(30_000L, (security.authenticator.unlock("000001".toCharArray()) as AuthResult.Wrong).lockoutMillis)
 
@@ -90,7 +91,7 @@ class ParentSecurityDeviceTest {
     @Test
     fun lostKeystoreKey_pinUnavailable_recoveryCodeStillWorksAndSetsNewPin() {
         val security = graph()
-        val code = String((security.authenticator.setUp(PIN.toCharArray()) as SetPinResult.Done).recoveryCode!!)
+        val code = setUpConfirmed(security)
 
         sealer.deleteKey() // e.g. keystore reset by the OS
 
@@ -106,7 +107,7 @@ class ParentSecurityDeviceTest {
     @Test
     fun filesOnDiskNeverContainSecrets() {
         val security = graph()
-        val code = String((security.authenticator.setUp(PIN.toCharArray()) as SetPinResult.Done).recoveryCode!!)
+        val code = setUpConfirmed(security)
         security.authenticator.unlock("000001".toCharArray())
 
         val secrets = listOf(PIN, code, code.replace("-", ""), "000001")
@@ -115,6 +116,13 @@ class ParentSecurityDeviceTest {
             secrets.forEach { assertFalse("${f.name} contains a secret", text.contains(it)) }
         }
         assertEquals(setOf("pin.sealed", "recovery.verifier", "pin.attempts"), dir.list()!!.toSet())
+    }
+
+    /** First setup as the app does it: choose the PIN, then confirm the recovery code. Returns the code. */
+    private fun setUpConfirmed(security: ParentSecurity): String {
+        val issued = (security.authenticator.setUp(PIN.toCharArray()) as SetPinResult.Done).recoveryCode!!
+        assertEquals(ConfirmCodeResult.Active, security.authenticator.confirmRecoveryCode(issued))
+        return issued.text()
     }
 
     private companion object {

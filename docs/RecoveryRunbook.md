@@ -9,8 +9,8 @@ Recovery never needs LifeLens to be unlocked first: it checks the PIN or recover
 ## Normal removal
 
 1. Open LifeLens → **Parent** tab → **Remove LifeLens…**
-2. Choose **PIN** or **Recovery code**, enter it, tick "I understand…", press
-   **Lift restrictions and remove LifeLens**.
+2. Choose **PIN** or **Recovery code**, tick "I understand…", then type the PIN on LifeLens's pad
+   (or the code in the field) and press **Lift restrictions and remove LifeLens**.
 3. Wait for the result (a few seconds while the secret is checked):
    * **"Done…"**: finished. Every app is usable again and LifeLens is an ordinary app.
      Uninstall it from Settings → Apps if you want its data gone (not yet tested).
@@ -37,7 +37,7 @@ What happens inside, in this order (the audit log shows `RECOVERY · STARTED`, t
 | "The PIN can't be checked: this phone's secure key for it was lost" | The Keystore key protecting the PIN is gone | Use the **recovery code**. It works for removal, or to set a new PIN (Parent tab → "Change PIN, or reset a forgotten PIN") |
 | "The stored PIN is damaged" | The PIN file is corrupt | Use the recovery code |
 | "That is not a recovery code" | Wrong length or characters (not counted as a try) | Codes look like `ABCDE-12345-FGHJK-67890`; dashes, spaces and case don't matter, and O/I/L are read as 0/1/1 |
-| "No parent PIN has been set up yet" | No PIN exists, so there is nothing to check | Set a PIN in the Parent tab first, then remove |
+| "No parent PIN has been set up yet" | No PIN exists, so there is nothing to check | LifeLens shows only PIN setup in this state: set a PIN, then remove |
 | "Not finished: these apps are still restricted: …" | Android didn't lift them; LifeLens is **still Device Owner** on purpose, so it can keep trying | Press the button again. If the same app stays listed, note its name and see "Stuck" below |
 | "Every restriction was lifted, but Android did not remove LifeLens as Device Owner" | Step 4 was refused | Press the button again. If it keeps failing, see "Stuck" below |
 | Phone rebooted or LifeLens crashed during removal | The marker is still "in progress" | Open LifeLens: it lifts restrictions again on its own (it never removes Device Owner by itself). Then run removal again |
@@ -116,3 +116,20 @@ removed" paths on a real OS (both are unit-tested).
 Signed release build, one more wipe, recovery code with the session locked: the log shows
 `setSuspended(false)` → `setUninstallBlocked(false) … Applied` → `Device Owner cleared`; afterwards
 `no owners`, and **both** the test app and LifeLens uninstall with `adb uninstall` (no block left).
+
+### PIN pad and recovery-code confirmation (Milestone 3, stage 3), 2026-12-19
+
+Signed release build, no wipe (the emulator was clean after stage 2), Pixel_6 API 36:
+
+| Check | Result |
+|---|---|
+| First start as Device Owner, no PIN | Only "Welcome to LifeLens" and PIN setup; no tabs, no Remove, no text field, keyboard never shown |
+| Crash before confirming the first code | Back on PIN setup: nothing was saved |
+| Setup confirmed, then crash | Still set up; log `Parent PIN set up` only after the confirmation |
+| New code made with the PIN, crash before confirming | The previous code still worked (PIN changed with it) |
+| New code confirmed | "New recovery code saved"; the replaced code and the never-confirmed one are both refused ("Wrong recovery code.") |
+| Removal with the **PIN on the pad**, session locked | "Done"; restricted app unsuspended and unblocked first; `no owners`; LifeLens then uninstalls |
+| Emulator itself crashed mid-test | After restart: Device Owner and the restriction still in place |
+
+LifeLens could not be force-stopped while Device Owner, so a crash was simulated with
+`am crash` + `am kill`.
