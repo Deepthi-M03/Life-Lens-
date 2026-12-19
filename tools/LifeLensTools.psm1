@@ -59,9 +59,38 @@ function Test-LifeLensDeviceOwner {
     #   User 0: admin=com.lifelens.app/com.lifelens.device.policy.LifeLensDeviceAdminReceiver,DeviceOwner
     # or "no owners". Require our package AND a Device Owner marker on the SAME line.
     # (An earlier version matched the whole dumpsys text and gave a false positive.)
-    $lines = Invoke-Adb shell dpm list-owners
-    foreach ($line in $lines) {
-        if ($line -match [regex]::Escape("$($script:AppId)/") -and $line -match 'DeviceOwner|Device Owner') { return $true }
+    #
+    # Android 10 (API 29) has no `dpm list-owners` ("Unknown command"), so fall back to
+    # `dumpsys device_policy`. There the owner is a block that starts with a line that is exactly
+    # "Device Owner:" and names the admin a few lines below, e.g.
+    #   Device Owner:
+    #     admin=ComponentInfo{com.lifelens.app/com.lifelens.device.policy.LifeLensDeviceAdminReceiver}
+    # API 34+ also prints a "Device Owner Type:" line, so match the header line exactly.
+    # Checked on the API 29 (fallback) and API 34 emulators in M3 stage 5.
+    $adb = Get-Adb
+    # Callers run with ErrorActionPreference=Stop; adb's stderr would then end the script in PS 5.1.
+    $ErrorActionPreference = 'Continue'
+    $lines = @(& $adb shell dpm list-owners 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -eq 0 -and -not ($lines -match 'Unknown command|usage:')) {
+        foreach ($line in $lines) {
+            if ($line -match [regex]::Escape("$($script:AppId)/") -and $line -match 'DeviceOwner|Device Owner') { return $true }
+        }
+        return $false
+    }
+    return Test-LifeLensDeviceOwnerFromDumpsys -Lines (Invoke-Adb shell dumpsys device_policy)
+}
+
+function Test-LifeLensDeviceOwnerFromDumpsys {
+    # Pure parser, separate so it can be checked without a device.
+    param([string[]] $Lines)
+    $lines = @($Lines)
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*Device Owner:\s*$') {
+            $end = [Math]::Min($i + 4, $lines.Count - 1)
+            for ($j = $i + 1; $j -le $end; $j++) {
+                if ($lines[$j] -match ('admin=ComponentInfo\{' + [regex]::Escape("$($script:AppId)/"))) { return $true }
+            }
+        }
     }
     return $false
 }

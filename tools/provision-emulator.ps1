@@ -93,7 +93,7 @@ if (Test-LifeLensDeviceOwner) {
 }
 
 if (-not (Test-LifeLensDeviceOwner)) { throw 'Device Owner was NOT set (see output above).' }
-Write-Host 'OK: `dpm list-owners` reports LifeLens as Device Owner.'
+Write-Host 'OK: Android reports LifeLens as Device Owner.'
 # Open LifeLens so the parent sets the PIN straight away (it shows only PIN setup until then).
-& $adb shell am start -n com.lifelens.app/.MainActivity | Out-Null
+& (Get-Adb) shell am start -n com.lifelens.app/.MainActivity | Out-Null
 Write-Host 'Opened LifeLens: set the parent PIN now.'

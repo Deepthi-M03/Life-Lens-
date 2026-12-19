@@ -14,6 +14,8 @@ Recovery never needs LifeLens to be unlocked first: it checks the PIN or recover
 3. Wait for the result (a few seconds while the secret is checked):
    * **"Done…"**: finished. Every app is usable again and LifeLens is an ordinary app.
      Uninstall it from Settings → Apps if you want its data gone (not yet tested).
+     Android finishes releasing LifeLens a few seconds after "Done" (about 22 s on one emulator):
+     if the uninstall is refused straight away, wait a moment and try again.
    * Anything else: see below.
 
 What happens inside, in this order (the audit log shows `RECOVERY · STARTED`, then
@@ -62,7 +64,8 @@ If removal keeps stopping at the same step:
 ## Developer checks (ADB)
 
 ```powershell
-adb shell dpm list-owners                                         # "no owners" after removal
+adb shell dpm list-owners                                         # "no owners" after removal (API 30+)
+adb shell dumpsys device_policy | Select-String '^\s*Device Owner:\s*$' -Context 0,1   # API 29: no match after removal
 adb shell dumpsys package <package> | Select-String suspended=    # suspended=false
 adb shell dumpsys device_policy | Select-String "Enabled Device Admins" -Context 0,3   # empty list
 adb logcat -d | Select-String LifeLens/Recovery
@@ -160,3 +163,46 @@ Not tested on a device: actually trying safe mode, adding a user or installing a
 keyboard or accessibility app while protections are on; an item Android refuses; the background
 re-check re-applying a lost item; the disabled switch in a debug build; the Room v2 → v3 upgrade
 of an existing install (all unit-tested). Factory reset was not tried (it is never blocked).
+
+### Android 10–15 (Milestone 3, stage 5), 2026-12-19
+
+One new emulator per API level (Google APIs x86_64 images, created for this test and separate
+from the development emulator), the same signed release build as stage 4. Each level had two
+release runs on a fresh install: run 1 ending in removal with the **recovery code**, run 2 ending
+in removal with the **PIN while all phone protections were on**. API 36 is covered by stages 1–4.
+
+| Check | 29 | 30 | 31 | 32 | 33 | 34 | 35 |
+|---|---|---|---|---|---|---|---|
+| Instrumented tests, debug build (3 Device Owner, 11 security) | Pass | Pass | Pass | Pass | Pass | Pass¹ | Pass¹ |
+| Release build set as Device Owner; not `testOnly` | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| adb `remove-active-admin` refused ("non-test admin") | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| adb uninstall of LifeLens refused, app still installed² | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| First run: PIN setup on the pad, recovery code shown and confirmed | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| PIN unlock | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| Restricted app suspended; its uninstall refused (`DELETE_FAILED_OWNER_BLOCKED`) | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| Restriction and Device Owner survive `am crash` + `am kill` of LifeLens | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| Removal with the recovery code: no owner, app unsuspended, both apps uninstall | Pass | Pass | Pass | Pass | Pass³ | Pass | Pass |
+| Phone protections on: all five items "blocked", adb went `offline` at once | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| Cold reboot with protections on: adb still blocked, five items blocked, app still restricted, parent session locked | — | — | — | — | — | Pass | — |
+| Removal with the PIN while protected: "Done…" | Pass | Pass | Pass | Pass | Pass | Pass⁴ | Pass |
+| Afterwards over adb: no owner, test app `suspended=false`, `dumpsys user` effective restrictions none; both apps uninstall | Pass | Pass | Pass | Pass | Pass | Pass | Pass |
+| USB debugging off after removal, switched back on by hand (Build number ×7, Developer options) | Limit | Limit | Limit | Limit | Limit | Limit | Limit |
+
+1. The first run failed because `set-device-owner` was refused right after boot ("already some
+   accounts"); a minute later there were 0 accounts and the rerun passed. The scripts now retry.
+2. `DELETE_FAILED_DEVICE_POLICY_MANAGER` on API 29–31 and 35, `DELETE_FAILED_INTERNAL_ERROR` on
+   API 32–34.
+3. An uninstall straight after "Done" was refused (`DELETE_FAILED_DEVICE_POLICY_MANAGER`) while
+   `dumpsys device_policy` still showed "Removing Device Admins"; Android finished about 22 s
+   later and the uninstall then worked. Other levels finished before the uninstall was tried.
+4. Done after the cold reboot above.
+
+Platform differences: API 29 has no `dpm list-owners` ("unknown command"), so
+`tools/LifeLensTools.psm1` falls back to `dumpsys device_policy` (checked on the API 29 and 34
+emulators: false before provisioning, true after, false after removal). From API 34 that dump
+also has a "Device Owner Type:" line, which the check ignores.
+
+How run 2 was driven: with adb cut off, taps and the PIN went through the emulator console
+(`event mouse`) and results were read from emulator screenshots, then checked over adb once USB
+debugging was back on. Not covered: real touch input, the cold reboot on levels other than 34,
+physical phones and OEM builds (Milestone 7).

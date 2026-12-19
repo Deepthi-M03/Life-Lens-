@@ -1,7 +1,8 @@
 # Threat model (Milestone 2)
 
 What the parent controls protect against, how, and what they do **not** protect against yet.
-"Verified" means tested on the API 36 emulator; "unit-tested" means JVM/Robolectric tests only.
+"Verified" means tested on the API 36 emulator and, from Milestone 3 stage 5, also on Android 10–15
+emulators (API 29–35); "unit-tested" means JVM/Robolectric tests only.
 
 ## What is being protected
 
@@ -62,11 +63,12 @@ counter: not guessable.
 | **Factory reset** is allowed | Removes LifeLens completely (and all data on the phone) | **Accepted, by decision (2026-12-19):** it is the only way back if the PIN and the recovery code are both lost, so LifeLens never blocks it. An architecture test fails the build if `DISALLOW_FACTORY_RESET` appears in any main source |
 | **Safe mode, adding users, USB debugging, other keyboards and accessibility apps** | Unrestricted unless the parent turns on "Protect this phone" (release builds only, M3 stage 4). Each item is recorded before it is applied, and removal turns every item off and checks it with Android before giving up Device Owner | Verified on the emulator (release build): Android reported each item blocked, adb was cut off, and removal lifted all of them. Not tried on a device: actually booting to safe mode, adding a user or installing another keyboard while blocked. A keyboard or accessibility app already in use can make Android refuse that item; LifeLens shows which and retries in the background |
 | **Debug builds are `testOnly`** | Anyone with ADB can run `dpm remove-active-admin` | Use release builds on real phones: verified that a release build refuses it ("non-test admin") |
-| **Uninstall** of the active Device Owner | Closed: adb refuses (`DELETE_FAILED_DEVICE_POLICY_MANAGER`) and Settings' Uninstall shows "Blocked by work policy" (release build). **Archive** (Android 15+) not tested | Archive: test with a store-installed app |
+| **Uninstall** of the active Device Owner | Closed: adb refuses (`DELETE_FAILED_DEVICE_POLICY_MANAGER`; `DELETE_FAILED_INTERNAL_ERROR` on API 32–34, app still installed) and Settings' Uninstall shows "Blocked by work policy" (release build). **Archive** (Android 15+) not tested | Archive: test with a store-installed app |
 | **Uninstall and reinstall** a restricted app | Closed on the emulator: restricted apps are uninstall-blocked (adb `DELETE_FAILED_OWNER_BLOCKED`, Settings "Blocked by work policy"). Archive not tested (adb-installed apps have no installer to archive with) | Archive: as above |
 | **Late re-checks** | Android defers install broadcasts to LifeLens while it is in the background, so in the background a lost restriction is re-applied by the 15-minute job, which Android may delay when idle | Accepted: the uninstall block prevents the main cause |
-| **Release-build recovery** | Verified 2026-12-18 with a signed release build (`testOnlyAdmin=false`), PIN and recovery code, on one API 36 emulator | Other Android versions: Milestone 3, stage 5 |
-| Physical phones, OEM builds, Android 10–15 | Everything above ran on one API 36 emulator | Android 10–15 emulators: Milestone 3, stage 5. Physical phones and OEM builds: Milestone 7 |
+| **Release-build recovery** | Verified 2026-12-18 with a signed release build (`testOnlyAdmin=false`), PIN and recovery code, on one API 36 emulator; then on API 29–35 emulators (stage 5, 2026-12-19), including removal with the PIN while all phone protections were on | — |
+| Physical phones and OEM builds | Everything above ran on Google emulator images (API 29–36). OEM changes to device policy or Settings are untested | Milestone 7 |
+| Uninstall straight after removal | Android finishes removing the admin a few seconds after LifeLens reports "Done" (about 22 s on the API 33 emulator); an uninstall in that window is refused | Accepted: harmless, try again a moment later. The runbook says so |
 | Recovery code in a Compose `String` while typing | Can't be wiped from memory | Accepted; cleared from the field after submit. PINs are now held in a wipeable `CharArray` on the in-app pad |
 | Recovery code lost if Android kills LifeLens while it is on screen | Closed: a new code is active only once confirmed, so the previous code (or, on first setup, nothing) stays in force; verified on the emulator by crashing LifeLens mid-display | — |
 | A keyboard app records the PIN | Closed for the PIN: it is typed on LifeLens's own pad (architecture test: no number keyboard anywhere). The recovery code still uses the keyboard, as a password field | With "Protect this phone" on, only the phone's own keyboards are allowed (stage 4; Android reported it applied on the emulator, not tried with a third-party keyboard) |
