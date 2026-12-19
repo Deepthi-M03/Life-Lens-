@@ -93,6 +93,8 @@ fun ParentScreen(onOpenRecovery: () -> Unit, viewModel: ParentViewModel = hiltVi
             HorizontalDivider()
             ChangePinSection(enabled = !state.busy, onSubmit = viewModel::changePin)
             NewCodeSection(enabled = !state.busy, onSubmit = viewModel::newRecoveryCode)
+            HorizontalDivider()
+            HardeningSection(unlocked = state.unlocked)
         }
 
         // On first run there is nothing to remove with unless a recovery code is stored.

@@ -97,5 +97,5 @@ active Device Owner (verified with a release build: `DELETE_FAILED_DEVICE_POLICY
 | Block own uninstall | (implicit) | **Verified on emulator** (release build): `adb uninstall` → `DELETE_FAILED_DEVICE_POLICY_MANAGER`. Settings' Uninstall button was not tapped |
 | Block clearing own data | (implicit) | **Verified on emulator**: Settings disables Clear storage; `pm clear` is refused |
 | Give up Device Owner | `clearDeviceOwnerApp` | Used by recovery (M2). Deprecated since API 26 but still the only self-removal API. **Verified on emulator** (debug and signed release builds) |
-| Hardening restrictions | `addUserRestriction` | Milestone 3, release builds only (safe boot, debugging, add user; factory reset needs a decision) |
+| Hardening restrictions | `addUserRestriction` (`DISALLOW_ADD_USER`, `DISALLOW_SAFE_BOOT`, `DISALLOW_DEBUGGING_FEATURES`), `setPermittedInputMethods`, `setPermittedAccessibilityServices` (empty list = system only) | M3 stage 4, release builds only, parent switch "Protect this phone". **Verified on emulator** (signed release build): applied and read back, adb cut off, all lifted by removal (see the Recovery runbook). `DISALLOW_FACTORY_RESET` is never used |
 | Grant Usage access | n/a | **Not possible**: it is an app-op; the user must enable it in Settings |

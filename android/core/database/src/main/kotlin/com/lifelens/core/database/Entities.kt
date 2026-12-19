@@ -26,6 +26,20 @@ data class SuspensionLedgerEntity(
     val lastAttemptAtMillis: Long,
 )
 
+/**
+ * Device hardening LifeLens has ever tried to apply (schema v3, Milestone 3 stage 4). A row is
+ * written BEFORE the OS call, so hardening the OS applied is always listed even if the process
+ * died before recording the outcome. [restriction] is a `Hardening.auditKey`. [wanted] is true
+ * while the parent wants it on; rows are never deleted, so recovery always knows what to lift.
+ */
+@Entity(tableName = "hardening_ledger")
+data class HardeningLedgerEntity(
+    @PrimaryKey val restriction: String,
+    val wanted: Boolean,
+    val firstAttemptAtMillis: Long,
+    val updatedAtMillis: Long,
+)
+
 enum class RecoveryPhase {
     /** Recovery authenticated and stored restrictions cleared; reconcile must not re-suspend. */
     IN_PROGRESS,

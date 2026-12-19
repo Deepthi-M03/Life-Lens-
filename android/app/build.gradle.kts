@@ -37,7 +37,13 @@ android {
     }
 
     buildTypes {
+        // Device hardening (no safe mode, no debugging, ...) is release-only: it would get in the
+        // way of development, and debug builds are testOnly anyway. Recovery lifts it in any build.
+        debug {
+            buildConfigField("boolean", "HARDENING_AVAILABLE", "false")
+        }
         release {
+            buildConfigField("boolean", "HARDENING_AVAILABLE", "true")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")

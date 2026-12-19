@@ -11,7 +11,7 @@
 │    │                      LifeLensDeviceAdminReceiver, provisioning activities, protected list  │
 │    ├── :device:inventory  PackageManager (launchable apps), UsageStatsManager, AppOps check     │
 │    ├── :core:security     PIN / recovery-code verifiers, Keystore sealing, lockout, session     │
-│    ├── :core:database     Room v2: app_policy, audit_log, suspension_ledger, recovery_state     │
+│    ├── :core:database     Room v3: app_policy, audit_log, suspension/hardening ledgers, recovery│
 │    └── :core:common       logging facade, Clock, ElapsedClock, BootCounter                      │
 │                                                                                                 │
 │  (M4+) CameraX → on-device face detection / liveness / age-group model (frames never stored)    │
@@ -78,8 +78,9 @@ Full version: [ThreatModel.md](ThreatModel.md).
 | Bug suspends critical apps → device lockout | Mitigated | Never-suspend list; verified removal; testOnly debug builds removable via adb |
 | Parent loses the PIN | Mitigated | Recovery code (M2) |
 | Uninstall / reinstall of a restricted app | Mitigated | Restricted apps are uninstall-blocked (verified, M3); restrictions re-checked on boot, updates and every 15 minutes |
-| Extra users, safe mode, USB debugging, factory reset | **Open** | Hardening restrictions in release builds (M3; factory reset needs a decision) |
-| Keylogger keyboard captures the PIN | Mitigated | In-app PIN pad (M3, verified); permitted keyboards (M3 stage 4) |
+| Extra users, safe mode, USB debugging | Mitigated (verified on the emulator, M3 stage 4) | "Protect this phone", release builds only (M3 stage 4); recovery turns every item off and verifies before giving up Device Owner |
+| Factory reset | **Accepted** | Never blocked: it is the last-resort recovery when the PIN and recovery code are both lost |
+| Keylogger keyboard captures the PIN | Mitigated | In-app PIN pad (M3, verified); with "Protect this phone", system keyboards only (M3 stage 4, applied on the emulator) |
 | Uninstalling LifeLens | Mitigated | Android refuses it for the active Device Owner (verified with a release build, M3) |
 | Policy data tampering via backup | Mitigated | `allowBackup=false` |
 | Photo/screen spoofing of the age check | N/A yet | Active liveness challenges (M4); still not foolproof |

@@ -16,6 +16,9 @@ interface DeviceOwnerStatus {
 
     /** Reads back from the OS whether LifeLens blocks uninstalling [packageName]. */
     fun uninstallBlockState(packageName: String): UninstallBlockState
+
+    /** Reads back from the OS whether [hardening] is in force. */
+    fun hardeningState(hardening: Hardening): HardeningState
 }
 
 /**
@@ -41,6 +44,14 @@ interface DeviceOwnerController : DeviceOwnerStatus {
      * must lift every block before giving up Device Owner.
      */
     fun setUninstallBlocked(packageName: String, blocked: Boolean): UninstallBlockOutcome
+
+    /**
+     * Turns one device-hardening restriction on or off, then reads the state back. Turning off
+     * is always attempted. Hardening outlives nothing by itself, but some of it (debugging off,
+     * keyboards limited) would make the phone hard to manage, so recovery must lift all of it
+     * before giving up Device Owner.
+     */
+    fun setHardening(hardening: Hardening, on: Boolean): HardeningOutcome
 
     /**
      * Gives up Device Owner, so LifeLens becomes an ordinary app that can be uninstalled.
@@ -111,4 +122,50 @@ sealed interface SuspensionState {
     data object NotSuspended : SuspensionState
     data object NotInstalled : SuspensionState
     data class Unknown(val reason: String) : SuspensionState
+}
+
+/**
+ * Device-hardening restrictions LifeLens can apply as Device Owner (release builds only).
+ *
+ * Deliberately **not** here: blocking factory reset. If the PIN and the recovery code are both
+ * lost, a factory reset from Settings must stay possible (parent decision, Milestone 3 stage 4).
+ * Tests check that no hardening ever touches factory reset.
+ */
+enum class Hardening(val auditKey: String) {
+    /** `UserManager.DISALLOW_ADD_USER`: no new users or guests to escape restrictions in. */
+    NO_ADD_USER("no_add_user"),
+
+    /** `UserManager.DISALLOW_SAFE_BOOT`: safe mode would start the phone without LifeLens's restrictions. */
+    NO_SAFE_BOOT("no_safe_boot"),
+
+    /** `UserManager.DISALLOW_DEBUGGING_FEATURES`: no USB debugging (adb) to tamper with the phone. */
+    NO_DEBUGGING("no_debugging_features"),
+
+    /** `setPermittedInputMethods(empty)`: only the phone's own keyboards, so none can log typing. */
+    SYSTEM_KEYBOARDS_ONLY("system_keyboards_only"),
+
+    /** `setPermittedAccessibilityServices(empty)`: only built-in accessibility services, which can read the screen. */
+    SYSTEM_ACCESSIBILITY_ONLY("system_accessibility_only"),
+    ;
+
+    companion object {
+        fun fromAuditKey(key: String): Hardening? = entries.firstOrNull { it.auditKey == key }
+    }
+}
+
+sealed interface HardeningOutcome {
+    /** Android now reports the requested state. */
+    data object Applied : HardeningOutcome
+
+    /** Nothing was attempted because this app is not Device Owner. */
+    data object NotDeviceOwner : HardeningOutcome
+
+    /** The call threw or was refused, or Android reports a different state afterwards. */
+    data class Failed(val message: String) : HardeningOutcome
+}
+
+sealed interface HardeningState {
+    data object On : HardeningState
+    data object Off : HardeningState
+    data class Unknown(val reason: String) : HardeningState
 }

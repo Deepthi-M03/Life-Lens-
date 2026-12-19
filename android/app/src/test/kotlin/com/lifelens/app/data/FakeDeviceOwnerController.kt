@@ -1,6 +1,9 @@
 package com.lifelens.app.data
 
 import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.Hardening
+import com.lifelens.device.policy.HardeningOutcome
+import com.lifelens.device.policy.HardeningState
 import com.lifelens.device.policy.OwnerRemoval
 import com.lifelens.device.policy.RejectionReason
 import com.lifelens.device.policy.SuspensionOutcome
@@ -83,6 +86,33 @@ class FakeDeviceOwnerController(
         !deviceOwner -> UninstallBlockState.Unknown("not Device Owner")
         packageName in uninstallBlocked -> UninstallBlockState.Blocked
         else -> UninstallBlockState.NotBlocked
+    }
+
+    /** Hardening Android reports as on. Survives losing Device Owner, like the real restrictions. */
+    val hardening = mutableSetOf<Hardening>()
+
+    /** Every setHardening call, in order. */
+    val hardeningCalls = mutableListOf<Pair<Hardening, Boolean>>()
+
+    /** Items for which setHardening fails (state unchanged). */
+    var refuseHardening: Set<Hardening> = emptySet()
+
+    /** Simulates the process dying inside a setHardening call (the exception escapes). */
+    var crashInsideHardening: RuntimeException? = null
+
+    override fun setHardening(hardening: Hardening, on: Boolean): HardeningOutcome {
+        hardeningCalls += hardening to on
+        crashInsideHardening?.let { throw it }
+        if (!deviceOwner) return HardeningOutcome.NotDeviceOwner
+        if (hardening in refuseHardening) return HardeningOutcome.Failed("refused by fake")
+        if (on) this.hardening += hardening else this.hardening -= hardening
+        return HardeningOutcome.Applied
+    }
+
+    override fun hardeningState(hardening: Hardening): HardeningState = when {
+        !deviceOwner -> HardeningState.Unknown("not Device Owner")
+        hardening in this.hardening -> HardeningState.On
+        else -> HardeningState.Off
     }
 
     override fun suspensionState(packageName: String): SuspensionState = when {

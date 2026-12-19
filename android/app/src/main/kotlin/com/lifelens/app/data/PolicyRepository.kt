@@ -1,5 +1,6 @@
 package com.lifelens.app.data
 
+import com.lifelens.app.di.HardeningAllowed
 import com.lifelens.app.di.IoDispatcher
 import com.lifelens.core.common.log.LifeLensLog
 import com.lifelens.core.common.time.Clock
@@ -7,11 +8,15 @@ import com.lifelens.core.database.AppPolicyDao
 import com.lifelens.core.database.AppPolicyEntity
 import com.lifelens.core.database.AuditLogDao
 import com.lifelens.core.database.AuditLogEntity
+import com.lifelens.core.database.HardeningLedgerDao
 import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.database.RecoveryStateDao
 import com.lifelens.core.database.SuspensionLedgerDao
 import com.lifelens.core.security.session.ParentSessionGate
 import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.Hardening
+import com.lifelens.device.policy.HardeningOutcome
+import com.lifelens.device.policy.HardeningState
 import com.lifelens.device.policy.RejectionReason
 import com.lifelens.device.policy.SuspensionOutcome
 import com.lifelens.device.policy.SuspensionState
@@ -38,6 +43,17 @@ sealed interface RestrictionResult {
     data object RecoveryInProgress : RestrictionResult
 }
 
+sealed interface HardeningResult {
+    /** [applied]: Android now reports the requested state. [failed]: it does not (with why). */
+    data class Done(val applied: Set<Hardening>, val failed: Map<Hardening, String>) : HardeningResult
+
+    /** Debug build: hardening can't be turned on (turning it off always works). */
+    data object NotAvailable : HardeningResult
+    data object NotDeviceOwner : HardeningResult
+    data object AuthRequired : HardeningResult
+    data object RecoveryInProgress : HardeningResult
+}
+
 sealed interface ReconcileReport {
     data object NotDeviceOwner : ReconcileReport
 
@@ -53,6 +69,7 @@ sealed interface ReconcileReport {
         val failed: Int,
         val notInstalled: Int = 0,
         val uninstallBlocksApplied: Int = 0,
+        val hardeningReapplied: Int = 0,
     ) : ReconcileReport
 }
 
@@ -71,6 +88,9 @@ sealed interface ReconcileReport {
  * - A restricted app is also blocked from being uninstalled (so it can't be reinstalled
  *   unrestricted). The ledger entry written before suspending covers the block too. If the
  *   block fails, the suspension still stands; the failure is audited and [reconcile] retries.
+ * - Device hardening ([setPhoneProtection]) is release-only to turn on, needs a session like any
+ *   change, and is written to the hardening ledger BEFORE each OS call, so recovery can always
+ *   lift it. Factory reset is never blocked (see `Hardening`).
  * - Every attempt, including refusals and failures, is written to the audit log.
  */
 @Singleton
@@ -80,6 +100,8 @@ class PolicyRepository @Inject constructor(
     private val auditDao: AuditLogDao,
     private val ledgerDao: SuspensionLedgerDao,
     private val recoveryDao: RecoveryStateDao,
+    private val hardeningDao: HardeningLedgerDao,
+    @param:HardeningAllowed private val hardeningAllowed: Boolean,
     private val sessionGate: ParentSessionGate,
     private val clock: Clock,
     private val lock: PolicyLock,
@@ -91,6 +113,51 @@ class PolicyRepository @Inject constructor(
         policyDao.observeAll().map { list -> list.filter { it.restricted }.map { it.packageName }.toSet() }
 
     fun observeAudit(limit: Int = 200): Flow<List<AuditLogEntity>> = auditDao.observeRecent(limit)
+
+    /** True while the parent wants device hardening on. */
+    fun observeHardeningWanted(): Flow<Boolean> = hardeningDao.observeAll().map { rows -> rows.any { it.wanted } }
+
+    /** Whether this build may turn hardening on (release builds only). */
+    val isHardeningAvailable: Boolean get() = hardeningAllowed
+
+    /**
+     * Turns every [Hardening] item on or off. Each item is recorded in the hardening ledger
+     * before Android is asked, then audited with Android's real answer. Items Android refuses
+     * are reported in [HardeningResult.Done.failed]; turning on is retried by [reconcile].
+     */
+    suspend fun setPhoneProtection(on: Boolean): HardeningResult = withContext(io) {
+        mutex.withLock {
+            val action = if (on) ACTION_HARDEN else ACTION_UNHARDEN
+            if (!sessionGate.isActive()) {
+                audit(action, null, OUTCOME_AUTH_REQUIRED, null)
+                return@withLock HardeningResult.AuthRequired
+            }
+            if (recoveryInProgress()) {
+                audit(action, null, OUTCOME_RECOVERY_IN_PROGRESS, null)
+                return@withLock HardeningResult.RecoveryInProgress
+            }
+            if (on && !hardeningAllowed) return@withLock HardeningResult.NotAvailable
+            if (!controller.isDeviceOwner()) {
+                audit(action, null, OUTCOME_NOT_DEVICE_OWNER, null)
+                return@withLock HardeningResult.NotDeviceOwner
+            }
+            val applied = mutableSetOf<Hardening>()
+            val failed = mutableMapOf<Hardening, String>()
+            for (h in Hardening.entries) {
+                hardeningDao.record(h.auditKey, wanted = on, nowMillis = clock.nowMillis())
+                when (val outcome = controller.setHardening(h, on)) {
+                    HardeningOutcome.Applied -> { applied += h; audit(action, null, OUTCOME_APPLIED, h.auditKey) }
+                    else -> {
+                        val why = hardeningLabel(outcome)
+                        failed[h] = why
+                        audit(action, null, OUTCOME_FAILED, "${h.auditKey}: $why")
+                    }
+                }
+            }
+            LifeLensLog.i(TAG, "Hardening on=$on: applied=${applied.size} failed=${failed.keys.map { it.auditKey }}")
+            HardeningResult.Done(applied, failed)
+        }
+    }
 
     suspend fun setRestricted(packageName: String, restricted: Boolean): RestrictionResult =
         withContext(io) {
@@ -192,10 +259,28 @@ class PolicyRepository @Inject constructor(
                     }
                 }
             }
+            // Hardening the parent wants but Android no longer reports. Failures are only logged:
+            // an item Android refuses (e.g. a third-party keyboard is in use) would otherwise fill
+            // the audit log every 15 minutes.
+            var hardeningReapplied = 0
+            if (hardeningAllowed) {
+                for (row in hardeningDao.all().filter { it.wanted }) {
+                    val h = Hardening.fromAuditKey(row.restriction) ?: continue
+                    if (controller.hardeningState(h) == HardeningState.On) continue
+                    hardeningDao.record(h.auditKey, wanted = true, nowMillis = clock.nowMillis())
+                    val outcome = controller.setHardening(h, on = true)
+                    if (outcome == HardeningOutcome.Applied) {
+                        hardeningReapplied++
+                        audit(ACTION_RECONCILE, null, OUTCOME_APPLIED, h.auditKey)
+                    } else {
+                        LifeLensLog.w(TAG, "Reconcile could not re-apply ${h.auditKey}: ${hardeningLabel(outcome)}")
+                    }
+                }
+            }
             LifeLensLog.i(
                 TAG,
                 "Reconcile: checked=${restricted.size} reapplied=$reapplied failed=$failed " +
-                    "notInstalled=$notInstalled uninstallBlocksApplied=$blocksApplied",
+                    "notInstalled=$notInstalled uninstallBlocksApplied=$blocksApplied hardeningReapplied=$hardeningReapplied",
             )
             ReconcileReport.Done(
                 checked = restricted.size,
@@ -203,6 +288,7 @@ class PolicyRepository @Inject constructor(
                 failed = failed,
                 notInstalled = notInstalled,
                 uninstallBlocksApplied = blocksApplied,
+                hardeningReapplied = hardeningReapplied,
             )
         }
     }
@@ -253,6 +339,8 @@ class PolicyRepository @Inject constructor(
         const val ACTION_BLOCK_UNINSTALL = "BLOCK_UNINSTALL"
         const val ACTION_UNBLOCK_UNINSTALL = "UNBLOCK_UNINSTALL"
         const val DETAIL_UNINSTALL_BLOCK = "uninstall block"
+        const val ACTION_HARDEN = "HARDEN"
+        const val ACTION_UNHARDEN = "UNHARDEN"
         const val OUTCOME_APPLIED = "APPLIED"
         const val OUTCOME_REJECTED = "REJECTED"
         const val OUTCOME_NOT_DEVICE_OWNER = "NOT_DEVICE_OWNER"
@@ -260,6 +348,13 @@ class PolicyRepository @Inject constructor(
         const val OUTCOME_AUTH_REQUIRED = "AUTH_REQUIRED"
         const val OUTCOME_RECOVERY_IN_PROGRESS = "RECOVERY_IN_PROGRESS"
     }
+}
+
+/** Fixed audit labels (class names are renamed by R8 in release builds). */
+internal fun hardeningLabel(outcome: HardeningOutcome): String = when (outcome) {
+    HardeningOutcome.Applied -> "APPLIED"
+    HardeningOutcome.NotDeviceOwner -> "NOT_DEVICE_OWNER"
+    is HardeningOutcome.Failed -> "FAILED: ${outcome.message}"
 }
 
 /** Fixed audit labels (class names are renamed by R8 in release builds). */

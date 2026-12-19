@@ -1,10 +1,12 @@
 package com.lifelens.app.di
 
 import android.content.Context
+import com.lifelens.app.BuildConfig
 import com.lifelens.core.common.time.Clock
 import com.lifelens.core.common.time.ElapsedClock
 import com.lifelens.core.database.AppPolicyDao
 import com.lifelens.core.database.AuditLogDao
+import com.lifelens.core.database.HardeningLedgerDao
 import com.lifelens.core.database.LifeLensDatabase
 import com.lifelens.core.database.RecoveryStateDao
 import com.lifelens.core.database.SuspensionLedgerDao
@@ -41,6 +43,11 @@ annotation class IoDispatcher
 @Retention(AnnotationRetention.BINARY)
 annotation class ApplicationScope
 
+/** True only in release builds: device hardening may be turned on (BuildConfig.HARDENING_AVAILABLE). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class HardeningAllowed
+
 /**
  * All wiring lives here. Library modules (:device:*, :core:*) are plain Kotlin with no DI
  * framework dependency, which keeps them testable and reusable.
@@ -63,6 +70,12 @@ object AppModule {
 
     @Provides
     fun recoveryStateDao(db: LifeLensDatabase): RecoveryStateDao = db.recoveryStateDao()
+
+    @Provides
+    fun hardeningLedgerDao(db: LifeLensDatabase): HardeningLedgerDao = db.hardeningLedgerDao()
+
+    @Provides @HardeningAllowed
+    fun hardeningAllowed(): Boolean = BuildConfig.HARDENING_AVAILABLE
 
     /** Write access to Device Owner APIs. Only the policy layer may inject this (see ArchitectureTest). */
     @Provides @Singleton

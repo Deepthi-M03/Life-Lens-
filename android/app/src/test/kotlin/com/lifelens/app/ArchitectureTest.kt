@@ -51,6 +51,25 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `only the policy layer changes device hardening`() {
+        assertEquals(setOf(POLICY_REPOSITORY, RECOVERY_COORDINATOR), filesMatching(Regex("""\bsetHardening\s*\(""")))
+        assertEquals(emptySet<String>(), filesMatching(Regex("""\baddUserRestriction\b|\bsetPermittedInputMethods\b|\bsetPermittedAccessibilityServices\b""")))
+    }
+
+    @Test
+    fun `factory reset is never blocked, so it stays the last-resort recovery`() {
+        // Checked in every module's main sources, comments included: there is no legitimate use.
+        val root = mainSources.absoluteFile.parentFile.parentFile.parentFile.parentFile // android/
+        val hits = root.walkTopDown()
+            .onEnter { it.name != "build" && it.name != ".gradle" }
+            .filter { it.isFile && it.extension == "kt" && "${File.separator}src${File.separator}main${File.separator}" in it.path }
+            .filter { "DISALLOW_FACTORY_RESET" in it.readText() || "no_factory_reset" in it.readText() }
+            .map { it.relativeTo(root).invariantSeparatorsPath }
+            .toSet()
+        assertEquals(emptySet<String>(), hits)
+    }
+
+    @Test
     fun `PINs are never typed on a keyboard app`() {
         // Number keyboards are what a PIN text field would use; PINs go through PinEntry instead.
         assertEquals(emptySet<String>(), filesMatching(Regex("""\bKeyboardType\.(NumberPassword|Number|Phone)\b""")))

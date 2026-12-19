@@ -67,6 +67,26 @@
     <string name="parent_no_recovery_code">No working recovery code is stored. Make a new one below: without it, LifeLens can\'t be removed if the PIN is forgotten.</string>
     <string name="firstrun_title">Welcome to LifeLens</string>
     <string name="firstrun_help">Set the parent PIN before handing this phone to a child. Until a PIN is set, LifeLens can\'t be used.</string>
+    <string name="hardening_title">Protect this phone</string>
+    <string name="hardening_help">Blocks the usual ways around LifeLens. Factory reset stays allowed, so the phone can always be reset if the PIN and the recovery code are both lost. Removing LifeLens turns all of this off.</string>
+    <string name="hardening_switch">Phone protections</string>
+    <string name="hardening_release_only">Available in release builds only.</string>
+    <string name="hardening_unlock_first">Unlock to change this.</string>
+    <string name="hardening_no_add_user">Adding users and guests</string>
+    <string name="hardening_no_safe_boot">Starting in safe mode</string>
+    <string name="hardening_no_debugging">USB debugging and developer tools. After removing LifeLens, turn USB debugging back on in Developer options if you need it.</string>
+    <string name="hardening_keyboards">Keyboards other than the phone\'s own</string>
+    <string name="hardening_accessibility">Accessibility apps other than the phone\'s own</string>
+    <string name="hardening_state_on">blocked</string>
+    <string name="hardening_state_off">allowed</string>
+    <string name="hardening_state_unknown">unknown</string>
+    <string name="hardening_msg_on">Phone protections are on.</string>
+    <string name="hardening_msg_off">Phone protections are off.</string>
+    <string name="hardening_msg_partial">Some protections were not changed: %1$s. Try again; turning on is also retried in the background.</string>
+    <string name="hardening_msg_auth">Unlock first.</string>
+    <string name="hardening_msg_not_available">Phone protections are available in release builds only.</string>
+    <string name="hardening_msg_not_owner">LifeLens is not Device Owner, so it can\'t protect this phone.</string>
+    <string name="hardening_msg_recovery">Removal has started: protections can no longer be turned on.</string>
     <string name="parent_remove_title">Remove LifeLens</string>
     <string name="parent_remove_help">Lifts every restriction and stops LifeLens managing this phone, so it can be uninstalled. Works with the PIN or the recovery code.</string>
     <string name="parent_remove_button">Remove LifeLens…</string>
@@ -123,11 +143,11 @@
     <!-- Recovery -->
     <string name="recovery_back">← Back</string>
     <string name="recovery_title">Remove LifeLens</string>
-    <string name="recovery_explain">This will:\n1. Lift every restriction LifeLens has made.\n2. Check with Android that no app is still suspended or protected from uninstalling.\n3. Stop LifeLens being Device Owner, so it can be uninstalled in Settings → Apps.\n\nStep 3 can\'t be undone: to use LifeLens again, the phone must be reset to factory settings. If an app stays restricted, LifeLens stops before step 3 and you can try again.</string>
+    <string name="recovery_explain">This will:\n1. Lift every restriction LifeLens has made.\n2. Check with Android that no app is still suspended or protected from uninstalling, and that the phone protections are off.\n3. Stop LifeLens being Device Owner, so it can be uninstalled in Settings → Apps.\n\nStep 3 can\'t be undone: to use LifeLens again, the phone must be reset to factory settings. If anything stays restricted, LifeLens stops before step 3 and you can try again.</string>
     <string name="recovery_in_progress">Removal has started and is not finished: %1$s</string>
     <string name="recovery_confirm">I understand that removing LifeLens can only be undone by resetting the phone.</string>
     <string name="recovery_button">Lift restrictions and remove LifeLens</string>
-    <string name="recovery_apps_still_restricted">Not finished: these apps are still restricted: %1$s. LifeLens is still Device Owner so it can lift them. Try again.</string>
+    <string name="recovery_apps_still_restricted">Not finished: still restricted: %1$s. LifeLens is still Device Owner so it can lift them. Try again.</string>
     <string name="recovery_owner_kept">Every restriction was lifted, but Android did not remove LifeLens as Device Owner (%1$s). Try again.</string>
     <string name="recovery_done">Done. Every restriction was lifted and LifeLens no longer manages this phone. You can uninstall it in Settings → Apps.</string>
 

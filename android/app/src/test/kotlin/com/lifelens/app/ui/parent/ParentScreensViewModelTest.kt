@@ -63,7 +63,7 @@ class ParentScreensViewModelTest {
         security = ParentSecurity.create(tmp.newFolder("auth"), JvmSealer(), ElapsedClock { 10_000L }) { 1 }
         coordinator = RecoveryCoordinator(
             controller, security.authenticator, security.sessions, db.appPolicyDao(), db.auditLogDao(),
-            db.suspensionLedgerDao(), db.recoveryStateDao(), Clock { 1_000L }, ElapsedClock { 10_000L }, PolicyLock(), dispatcher,
+            db.suspensionLedgerDao(), db.recoveryStateDao(), db.hardeningLedgerDao(), Clock { 1_000L }, ElapsedClock { 10_000L }, PolicyLock(), dispatcher,
         )
         parent = ParentViewModel(security.authenticator, security.sessions, coordinator, dispatcher)
         recovery = RecoveryViewModel(coordinator, controller, dispatcher)

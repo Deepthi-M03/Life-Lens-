@@ -2,7 +2,7 @@
 
 ## On-device (Room, `android/core/database`)
 
-Schema version 2 (Milestone 2). The exported schema JSON for every version is in
+Schema version 3 (Milestone 3, stage 4). The exported schema JSON for every version is in
 `android/core/database/schemas/` and is committed.
 There is **no destructive-migration fallback**: every schema change needs an explicit, tested
 `Migration`, because silently losing `app_policy` would silently drop restrictions.
@@ -10,6 +10,7 @@ There is **no destructive-migration fallback**: every schema change needs an exp
 | Migration | Change | Tested |
 |---|---|---|
 | 1 → 2 | Adds `suspension_ledger` and `recovery_state`; existing tables untouched | `DatabaseMigrationTest` (builds a real v1 file from `1.json`, checks Room's v2 validation and data); real upgrade on the emulator kept all rows |
+| 2 → 3 | Adds `hardening_ledger`; existing tables untouched | `DatabaseMigrationTest` (builds a real v2 file from `2.json`; checks Room's v3 validation, every v2 row, a 1 → 3 chain, and that the migration SQL equals `3.json`). Not yet run as a real upgrade on a device |
 
 API 29 ships SQLite 3.22, which has no `UPSERT`: DAO code uses `INSERT OR IGNORE` + `UPDATE`.
 
@@ -30,7 +31,7 @@ Append-only. Index on `timestampMillis`.
 |---|---|---|
 | `id` | INTEGER PK autoincrement | |
 | `timestampMillis` | INTEGER | |
-| `action` | TEXT | `SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL` (M3), `RECONCILE` (detail `uninstall block` when it re-added a block), `RECOVERY` |
+| `action` | TEXT | `SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL` (M3), `HARDEN`, `UNHARDEN` (M3 stage 4, detail = the item key, `packageName` null), `RECONCILE` (detail `uninstall block` when it re-added a block, or the hardening item key when it re-applied one), `RECOVERY` |
 | `packageName` | TEXT NULL | |
 | `outcome` | TEXT | `APPLIED`, `REJECTED`, `NOT_DEVICE_OWNER`, `FAILED`, `AUTH_REQUIRED`, `RECOVERY_IN_PROGRESS`; for `RECOVERY`: `NOT_AUTHORIZED`, `STARTED`, `RESUMED`, `APPS_STILL_RESTRICTED`, `OWNER_NOT_REMOVED`, `COMPLETED` |
 | `detail` | TEXT NULL | Rejection reason or error message |
@@ -57,6 +58,20 @@ reconcile is skipped.
 | `phase` | TEXT | `IN_PROGRESS` or `COMPLETED`, stored by name; an unknown name fails loudly |
 | `startedAtMillis`, `updatedAtMillis` | INTEGER | |
 | `detail` | TEXT NULL | Short human-readable reason |
+
+### `hardening_ledger` (v3)
+
+One row per device-hardening item LifeLens has ever tried to turn on or off, written **before**
+the OS call. Rows are never deleted; recovery sets `wanted = 0` on all of them (and turns off
+every item, whether or not it has a row). Item keys: `no_add_user`, `no_safe_boot`,
+`no_debugging_features`, `system_keyboards_only`, `system_accessibility_only`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `restriction` | TEXT PK | Item key (fixed string, not a class name) |
+| `wanted` | INTEGER (bool) | The parent wants it on; reconcile re-applies it (release builds only) |
+| `firstAttemptAtMillis` | INTEGER | Kept on later attempts |
+| `updatedAtMillis` | INTEGER | |
 
 Parent PIN data is **not** in this database: see [Privacy](Privacy.md).
 

@@ -10,6 +10,7 @@ import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.database.RecoveryStateEntity
 import com.lifelens.core.database.SuspensionLedgerEntity
 import com.lifelens.core.security.session.ParentSessionGate
+import com.lifelens.device.policy.Hardening
 import com.lifelens.device.policy.RejectionReason
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -40,18 +41,23 @@ class PolicyRepositoryTest {
             .allowMainThreadQueries()
             .build()
         controller = FakeDeviceOwnerController(installed = mutableSetOf(GAME, LAUNCHER), protected = setOf(LAUNCHER))
-        repository = PolicyRepository(
+        repository = repository(hardeningAllowed = true)
+    }
+
+    /** [hardeningAllowed] = false is what a debug build gets. */
+    private fun repository(hardeningAllowed: Boolean) = PolicyRepository(
             controller = controller,
             policyDao = db.appPolicyDao(),
             auditDao = db.auditLogDao(),
             ledgerDao = db.suspensionLedgerDao(),
             recoveryDao = db.recoveryStateDao(),
+            hardeningDao = db.hardeningLedgerDao(),
+            hardeningAllowed = hardeningAllowed,
             sessionGate = ParentSessionGate { sessionActive },
             clock = Clock { 1_000L },
             lock = PolicyLock(),
             io = dispatcher,
         )
-    }
 
     @After
     fun tearDown() = db.close()
@@ -323,6 +329,116 @@ class PolicyRepositoryTest {
 
         assertEquals(ReconcileReport.RecoveryInProgress, repository.reconcile())
         assertEquals(callsBefore, controller.blockCalls.size)
+    }
+
+    // --- Device hardening (Milestone 3, stage 4) ------------------------------------------------
+
+    @Test
+    fun `hardening - turns every item on and off, each recorded and audited`() = runTest(dispatcher) {
+        val on = repository.setPhoneProtection(on = true)
+
+        assertEquals(HardeningResult.Done(Hardening.entries.toSet(), emptyMap()), on)
+        assertEquals(Hardening.entries.toSet(), controller.hardening)
+        assertEquals(Hardening.entries.map { it.auditKey }.sorted(), db.hardeningLedgerDao().all().filter { it.wanted }.map { it.restriction })
+        assertEquals(Hardening.entries.map { "HARDEN" to it.auditKey }.toSet(), audit().map { it.action to it.detail }.toSet())
+
+        val off = repository.setPhoneProtection(on = false)
+
+        assertEquals(HardeningResult.Done(Hardening.entries.toSet(), emptyMap()), off)
+        assertEquals(emptySet<Hardening>(), controller.hardening)
+        val rows = db.hardeningLedgerDao().all()
+        assertEquals("rows are kept, so recovery still knows them", Hardening.entries.size, rows.size)
+        assertTrue(rows.none { it.wanted })
+    }
+
+    @Test
+    fun `hardening - no parent session, nothing reaches the OS`() = runTest(dispatcher) {
+        sessionActive = false
+
+        assertEquals(HardeningResult.AuthRequired, repository.setPhoneProtection(on = true))
+        assertEquals(emptyList<Any>(), controller.hardeningCalls)
+        assertEquals(emptyList<Any>(), db.hardeningLedgerDao().all())
+        assertEquals("HARDEN" to "AUTH_REQUIRED", audit().first().let { it.action to it.outcome })
+    }
+
+    @Test
+    fun `hardening - a debug build can't turn it on, but can always turn it off`() = runTest(dispatcher) {
+        val debug = repository(hardeningAllowed = false)
+
+        assertEquals(HardeningResult.NotAvailable, debug.setPhoneProtection(on = true))
+        assertEquals(emptyList<Any>(), controller.hardeningCalls)
+        assertFalse(debug.isHardeningAvailable)
+
+        controller.hardening += Hardening.NO_SAFE_BOOT // e.g. left over from a release build
+        assertTrue(debug.setPhoneProtection(on = false) is HardeningResult.Done)
+        assertEquals(emptySet<Hardening>(), controller.hardening)
+    }
+
+    @Test
+    fun `hardening - the ledger is written before the OS call, so a crash inside it still leaves a record`() = runTest(dispatcher) {
+        controller.crashInsideHardening = IllegalStateException("process died")
+
+        runCatching { repository.setPhoneProtection(on = true) }
+
+        val rows = db.hardeningLedgerDao().all()
+        assertEquals(listOf(Hardening.entries.first().auditKey), rows.map { it.restriction })
+        assertTrue(rows.single().wanted)
+    }
+
+    @Test
+    fun `hardening - a refused item is reported and audited, the rest stay on, reconcile retries it quietly`() = runTest(dispatcher) {
+        controller.refuseHardening = setOf(Hardening.SYSTEM_KEYBOARDS_ONLY)
+
+        val result = repository.setPhoneProtection(on = true) as HardeningResult.Done
+
+        assertEquals(mapOf(Hardening.SYSTEM_KEYBOARDS_ONLY to "FAILED: refused by fake"), result.failed)
+        assertEquals(Hardening.entries.toSet() - Hardening.SYSTEM_KEYBOARDS_ONLY, controller.hardening)
+        assertTrue(audit().any { it.outcome == "FAILED" && it.detail == "system_keyboards_only: FAILED: refused by fake" })
+
+        // Still refused: reconcile tries again but adds nothing to the audit log.
+        val auditBefore = audit().size
+        assertEquals(0, (repository.reconcile() as ReconcileReport.Done).hardeningReapplied)
+        assertEquals(auditBefore, audit().size)
+
+        // No longer refused (the third-party keyboard was removed): reconcile applies it.
+        controller.refuseHardening = emptySet()
+        assertEquals(1, (repository.reconcile() as ReconcileReport.Done).hardeningReapplied)
+        assertTrue(Hardening.SYSTEM_KEYBOARDS_ONLY in controller.hardening)
+        assertEquals("RECONCILE" to "system_keyboards_only", audit().first().let { it.action to it.detail })
+    }
+
+    @Test
+    fun `hardening - reconcile re-applies what Android lost, never what the parent turned off`() = runTest(dispatcher) {
+        repository.setPhoneProtection(on = true)
+        controller.hardening -= Hardening.NO_SAFE_BOOT
+
+        assertEquals(1, (repository.reconcile() as ReconcileReport.Done).hardeningReapplied)
+        assertTrue(Hardening.NO_SAFE_BOOT in controller.hardening)
+
+        repository.setPhoneProtection(on = false)
+        controller.hardeningCalls.clear()
+        assertEquals(0, (repository.reconcile() as ReconcileReport.Done).hardeningReapplied)
+        assertEquals(emptyList<Any>(), controller.hardeningCalls)
+    }
+
+    @Test
+    fun `hardening - not re-applied in a debug build or while recovery is in progress`() = runTest(dispatcher) {
+        repository.setPhoneProtection(on = true)
+        controller.hardening.clear()
+        controller.hardeningCalls.clear()
+
+        repository(hardeningAllowed = false).reconcile()
+        assertEquals(emptyList<Any>(), controller.hardeningCalls)
+
+        db.recoveryStateDao().upsert(RecoveryStateEntity(phase = RecoveryPhase.IN_PROGRESS, startedAtMillis = 1, updatedAtMillis = 1, detail = null))
+        assertEquals(ReconcileReport.RecoveryInProgress, repository.reconcile())
+        assertEquals(HardeningResult.RecoveryInProgress, repository.setPhoneProtection(on = true))
+        assertEquals(emptyList<Any>(), controller.hardeningCalls)
+    }
+
+    @Test
+    fun `hardening never includes blocking factory reset`() {
+        assertTrue(Hardening.entries.none { "factory" in it.auditKey || "FACTORY" in it.name })
     }
 
     private suspend fun audit(): List<AuditLogEntity> = db.auditLogDao().observeRecent(100).first()

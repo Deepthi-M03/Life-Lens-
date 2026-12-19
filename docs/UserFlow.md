@@ -46,6 +46,15 @@ code also shows a new code; the used one keeps working until you confirm the new
 **Parent** → **Make a new recovery code** → PIN → write the new code down → **I have written it
 down**. The old code stops working only at that moment.
 
+### Protect this phone (release builds only)
+
+**Parent** → unlock → **Phone protections** switch. It blocks adding users and guests, safe
+mode, USB debugging and developer tools, and keyboards and accessibility apps other than the
+phone's own. Each item shows what Android reports (blocked / allowed). Factory reset always stays
+allowed. Turning the switch off, or removing LifeLens, turns every item off. In debug builds the
+switch is disabled ("Available in release builds only"). After removing LifeLens, USB debugging
+stays off until turned on again in Developer options.
+
 ## 5. Remove LifeLens (parent)
 
 **Parent** → **Remove LifeLens…** → PIN or recovery code → tick the confirmation →

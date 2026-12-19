@@ -63,6 +63,32 @@ interface SuspensionLedgerDao {
 }
 
 @Dao
+interface HardeningLedgerDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(entry: HardeningLedgerEntity)
+
+    @Query("UPDATE hardening_ledger SET wanted = :wanted, updatedAtMillis = :nowMillis WHERE restriction = :restriction")
+    suspend fun setWanted(restriction: String, wanted: Boolean, nowMillis: Long)
+
+    /** Records that [restriction] is about to be turned on or off, keeping the first-attempt time. */
+    @Transaction
+    suspend fun record(restriction: String, wanted: Boolean, nowMillis: Long) {
+        insertIfAbsent(HardeningLedgerEntity(restriction, wanted, firstAttemptAtMillis = nowMillis, updatedAtMillis = nowMillis))
+        setWanted(restriction, wanted, nowMillis)
+    }
+
+    @Query("SELECT * FROM hardening_ledger ORDER BY restriction")
+    suspend fun all(): List<HardeningLedgerEntity>
+
+    @Query("SELECT * FROM hardening_ledger ORDER BY restriction")
+    fun observeAll(): Flow<List<HardeningLedgerEntity>>
+
+    /** Recovery: the parent no longer wants any hardening. Rows stay, so they remain lift candidates. */
+    @Query("UPDATE hardening_ledger SET wanted = 0, updatedAtMillis = :nowMillis")
+    suspend fun unwantAll(nowMillis: Long)
+}
+
+@Dao
 interface RecoveryStateDao {
     @Query("SELECT * FROM recovery_state WHERE id = ${RecoveryStateEntity.SINGLE_ROW_ID}")
     suspend fun get(): RecoveryStateEntity?

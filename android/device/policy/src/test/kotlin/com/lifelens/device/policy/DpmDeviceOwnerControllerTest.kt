@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.admin.DevicePolicyManager
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.os.UserManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -122,6 +123,43 @@ class DpmDeviceOwnerControllerTest {
 
         assertEquals(OwnerRemoval.Failed("still Device Owner after clearDeviceOwnerApp"), result)
         assertTrue(controller.isDeviceOwner())
+    }
+
+    @Test
+    fun `hardening - each item turns on and off, read back from Android`() {
+        makeDeviceOwner()
+        // No "starts off" check: Robolectric's shadow starts the permitted-keyboard list as empty,
+        // where real Android starts with null (= every keyboard allowed).
+        Hardening.entries.forEach { h ->
+            assertEquals(h.name, HardeningOutcome.Applied, controller.setHardening(h, on = true))
+            assertEquals(h.name, HardeningState.On, controller.hardeningState(h))
+            assertEquals(h.name, HardeningOutcome.Applied, controller.setHardening(h, on = false))
+            assertEquals(h.name, HardeningState.Off, controller.hardeningState(h))
+        }
+    }
+
+    @Test
+    fun `hardening - nothing is attempted when not device owner`() {
+        Hardening.entries.forEach { h ->
+            assertEquals(HardeningOutcome.NotDeviceOwner, controller.setHardening(h, on = true))
+            assertTrue(controller.hardeningState(h) is HardeningState.Unknown)
+        }
+    }
+
+    @Test
+    fun `hardening never blocks factory reset`() {
+        makeDeviceOwner()
+        val users = app.getSystemService(UserManager::class.java)
+        Hardening.entries.forEach { controller.setHardening(it, on = true) }
+
+        assertFalse(users.hasUserRestriction(UserManager.DISALLOW_FACTORY_RESET))
+        assertTrue(users.hasUserRestriction(UserManager.DISALLOW_ADD_USER))
+        assertTrue(users.hasUserRestriction(UserManager.DISALLOW_SAFE_BOOT))
+        assertTrue(users.hasUserRestriction(UserManager.DISALLOW_DEBUGGING_FEATURES))
+        // Source check: the factory-reset restriction is never named in the policy module.
+        val sources = java.io.File("src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        assertTrue(sources.isNotEmpty())
+        sources.forEach { assertFalse(it.name, it.readText().contains("DISALLOW_FACTORY_RESET")) }
     }
 
     private fun makeDeviceOwner() {

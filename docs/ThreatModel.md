@@ -59,8 +59,8 @@ counter: not guessable.
 
 | Gap | Why it matters | Plan |
 |---|---|---|
-| **Factory reset** is allowed | Removes LifeLens completely (and all data on the phone) | `DISALLOW_FACTORY_RESET` and other hardening restrictions were deliberately **not** enabled in M2, so recovery can't be compromised while it is new. Milestone 3, release builds only, after release-build recovery is proven; factory reset needs a decision |
-| **Safe mode, adding users, developer options** | Not restricted | Same as above |
+| **Factory reset** is allowed | Removes LifeLens completely (and all data on the phone) | **Accepted, by decision (2026-12-19):** it is the only way back if the PIN and the recovery code are both lost, so LifeLens never blocks it. An architecture test fails the build if `DISALLOW_FACTORY_RESET` appears in any main source |
+| **Safe mode, adding users, USB debugging, other keyboards and accessibility apps** | Unrestricted unless the parent turns on "Protect this phone" (release builds only, M3 stage 4). Each item is recorded before it is applied, and removal turns every item off and checks it with Android before giving up Device Owner | Verified on the emulator (release build): Android reported each item blocked, adb was cut off, and removal lifted all of them. Not tried on a device: actually booting to safe mode, adding a user or installing another keyboard while blocked. A keyboard or accessibility app already in use can make Android refuse that item; LifeLens shows which and retries in the background |
 | **Debug builds are `testOnly`** | Anyone with ADB can run `dpm remove-active-admin` | Use release builds on real phones: verified that a release build refuses it ("non-test admin") |
 | **Uninstall** of the active Device Owner | Closed: adb refuses (`DELETE_FAILED_DEVICE_POLICY_MANAGER`) and Settings' Uninstall shows "Blocked by work policy" (release build). **Archive** (Android 15+) not tested | Archive: test with a store-installed app |
 | **Uninstall and reinstall** a restricted app | Closed on the emulator: restricted apps are uninstall-blocked (adb `DELETE_FAILED_OWNER_BLOCKED`, Settings "Blocked by work policy"). Archive not tested (adb-installed apps have no installer to archive with) | Archive: as above |
@@ -69,7 +69,7 @@ counter: not guessable.
 | Physical phones, OEM builds, Android 10–15 | Everything above ran on one API 36 emulator | Android 10–15 emulators: Milestone 3, stage 5. Physical phones and OEM builds: Milestone 7 |
 | Recovery code in a Compose `String` while typing | Can't be wiped from memory | Accepted; cleared from the field after submit. PINs are now held in a wipeable `CharArray` on the in-app pad |
 | Recovery code lost if Android kills LifeLens while it is on screen | Closed: a new code is active only once confirmed, so the previous code (or, on first setup, nothing) stays in force; verified on the emulator by crashing LifeLens mid-display | — |
-| A keyboard app records the PIN | Closed for the PIN: it is typed on LifeLens's own pad (architecture test: no number keyboard anywhere). The recovery code still uses the keyboard, as a password field | Permitted keyboards: stage 4 |
+| A keyboard app records the PIN | Closed for the PIN: it is typed on LifeLens's own pad (architecture test: no number keyboard anywhere). The recovery code still uses the keyboard, as a password field | With "Protect this phone" on, only the phone's own keyboards are allowed (stage 4; Android reported it applied on the emulator, not tried with a third-party keyboard) |
 | Tampering with `lifelens.db` | Setting the marker to `IN_PROGRESS` makes startup lift restrictions | Needs root or app-sandbox access (out of scope); `allowBackup=false` |
 | Audit log is not tamper-evident | Same | Out of scope |
 | Trust on first use | Until a PIN is set, LifeLens shows only PIN setup, and whoever opens it first sets the PIN. The provisioning script opens LifeLens right away | QR provisioning: Milestone 7 |

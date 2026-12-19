@@ -12,8 +12,9 @@ import androidx.room.TypeConverters
         AuditLogEntity::class,
         SuspensionLedgerEntity::class,
         RecoveryStateEntity::class,
+        HardeningLedgerEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -22,12 +23,13 @@ abstract class LifeLensDatabase : RoomDatabase() {
     abstract fun auditLogDao(): AuditLogDao
     abstract fun suspensionLedgerDao(): SuspensionLedgerDao
     abstract fun recoveryStateDao(): RecoveryStateDao
+    abstract fun hardeningLedgerDao(): HardeningLedgerDao
 
     companion object {
         const val NAME = "lifelens.db"
 
         /** Every migration, in order. Each one has a test in DatabaseMigrationTest. */
-        val ALL_MIGRATIONS = arrayOf(Migrations.MIGRATION_1_2)
+        val ALL_MIGRATIONS = arrayOf(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3)
 
         /**
          * No destructive-migration fallback: losing the policy table would silently drop

@@ -17,8 +17,9 @@ anything anywhere. There is no analytics, crash reporting or advertising SDK.
 | Data | Where | Contents | Kept until |
 |---|---|---|---|
 | App policy | Room `lifelens.db`, table `app_policy` | Package name, restricted yes/no, time of change | Uninstall |
-| Audit log | `lifelens.db`, `audit_log` | Time, action (`SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL`, `RECONCILE`, `RECOVERY`), package name, outcome, short detail | Uninstall (no pruning yet) |
+| Audit log | `lifelens.db`, `audit_log` | Time, action (`SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL`, `HARDEN`, `UNHARDEN`, `RECONCILE`, `RECOVERY`), package name, outcome, short detail | Uninstall (no pruning yet) |
 | Suspension ledger | `lifelens.db`, `suspension_ledger` | Every package LifeLens ever tried to suspend, first and last attempt time | Cleared when recovery completes |
+| Hardening ledger | `lifelens.db`, `hardening_ledger` | Which phone protections the parent wants on, first attempt and last change time. No personal data | Uninstall (recovery marks every row not wanted) |
 | Recovery marker | `lifelens.db`, `recovery_state` | One row: phase, start and update time, short detail | Uninstall |
 | PIN verifier | `noBackupFilesDir/parent_auth/pin.sealed` | Salt, iteration count and PBKDF2 hash of the PIN, encrypted with an Android Keystore key | Uninstall |
 | Recovery-code verifier | `parent_auth/recovery.verifier` | Salt, iteration count and PBKDF2 hash of the code (not encrypted: see below) | Uninstall |

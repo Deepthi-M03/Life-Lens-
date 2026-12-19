@@ -74,7 +74,7 @@ class DatabaseMigrationTest {
         val newId = db.auditLogDao().insert(AuditLogEntity(timestampMillis = 500, action = "SUSPEND", packageName = "a", outcome = "APPLIED", detail = null))
         assertEquals(3L, newId)
         assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()!!.phase)
-        assertEquals(2, readUserVersion())
+        assertEquals(3, readUserVersion())
     }
 
     @Test
@@ -82,7 +82,41 @@ class DatabaseMigrationTest {
         createV1Database { }
         val db = openCurrent()
         assertEquals(emptyList<AppPolicyEntity>(), db.appPolicyDao().observeAll().first())
-        assertEquals(2, readUserVersion())
+        assertEquals(3, readUserVersion())
+    }
+
+    @Test
+    fun `2 to 3 keeps every v2 row, including the ledger and a recovery in progress`() = runTest {
+        createDatabase(2) { db ->
+            db.insertOrThrow("app_policy", null, policy("com.example.game", restricted = true, age = null, at = 10))
+            db.insertOrThrow("audit_log", null, audit(ts = 100, action = "BLOCK_UNINSTALL", pkg = "com.example.game", outcome = "APPLIED"))
+            db.insertOrThrow("suspension_ledger", null, ContentValues().apply {
+                put("packageName", "com.example.game"); put("firstAttemptAtMillis", 5L); put("lastAttemptAtMillis", 6L)
+            })
+            db.insertOrThrow("recovery_state", null, ContentValues().apply {
+                put("id", RecoveryStateEntity.SINGLE_ROW_ID); put("phase", "IN_PROGRESS"); put("startedAtMillis", 7L)
+                put("updatedAtMillis", 8L); put("detail", "x")
+            })
+        }
+
+        val db = openCurrent()
+
+        assertEquals(listOf("com.example.game"), db.appPolicyDao().restricted().map { it.packageName })
+        assertEquals(listOf(SuspensionLedgerEntity("com.example.game", 5, 6)), db.suspensionLedgerDao().all())
+        assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()!!.phase)
+        assertEquals(listOf("BLOCK_UNINSTALL"), db.auditLogDao().observeRecent(10).first().map { it.action })
+        assertEquals(emptyList<HardeningLedgerEntity>(), db.hardeningLedgerDao().all())
+
+        // The new table works: first-attempt time is kept, rows survive "unwant".
+        db.hardeningLedgerDao().record("no_safe_boot", wanted = true, nowMillis = 20)
+        db.hardeningLedgerDao().record("no_safe_boot", wanted = false, nowMillis = 30)
+        db.hardeningLedgerDao().record("no_add_user", wanted = true, nowMillis = 40)
+        db.hardeningLedgerDao().unwantAll(nowMillis = 50)
+        assertEquals(
+            listOf(HardeningLedgerEntity("no_add_user", false, 40, 50), HardeningLedgerEntity("no_safe_boot", false, 20, 50)),
+            db.hardeningLedgerDao().all(),
+        )
+        assertEquals(3, readUserVersion())
     }
 
     @Test
@@ -110,6 +144,16 @@ class DatabaseMigrationTest {
     }
 
     @Test
+    fun `2 to 3 SQL is exactly the exported v3 schema for the new table`() {
+        val v3 = schema(3)
+        val recorder = RecordingSql()
+        Migrations.MIGRATION_2_3.migrate(recorder.proxy)
+
+        assertEquals(listOf(v3.entity("hardening_ledger").getString("createSql").replace("\${TABLE_NAME}", "hardening_ledger")), recorder.statements)
+        assertEquals(0, v3.entity("hardening_ledger").optJSONArray("indices")?.length() ?: 0)
+    }
+
+    @Test
     fun `migration SQL is exactly the exported v2 schema for the new tables`() {
         val v2 = schema(2)
         val recorder = RecordingSql()
@@ -126,15 +170,18 @@ class DatabaseMigrationTest {
     @Test
     fun `every migration covers one version step and they chain to the current version`() {
         val steps = LifeLensDatabase.ALL_MIGRATIONS.map { it.startVersion to it.endVersion }
-        assertEquals(listOf(1 to 2), steps)
-        assertEquals(schema(2).getInt("version"), steps.last().second)
+        assertEquals(listOf(1 to 2, 2 to 3), steps)
+        assertEquals(schema(3).getInt("version"), steps.last().second)
     }
 
     // --- helpers -------------------------------------------------------------------------------
 
     /** Builds a v1 database file exactly as Room 2.8.4 created it, from the committed 1.json. */
-    private fun createV1Database(populate: (SQLiteDatabase) -> Unit) {
-        val v1 = schema(1)
+    private fun createV1Database(populate: (SQLiteDatabase) -> Unit) = createDatabase(1, populate)
+
+    /** Builds a database file of [version] exactly as Room created it, from the committed schema JSON. */
+    private fun createDatabase(version: Int, populate: (SQLiteDatabase) -> Unit) {
+        val v1 = schema(version)
         dbFile.parentFile!!.mkdirs()
         SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
             val entities = v1.getJSONArray("entities")
@@ -149,7 +196,7 @@ class DatabaseMigrationTest {
             }
             val setup = v1.getJSONArray("setupQueries")
             for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
-            db.version = 1
+            db.version = version
             populate(db)
         }
     }

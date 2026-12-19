@@ -7,6 +7,7 @@ import com.lifelens.core.common.time.ElapsedClock
 import com.lifelens.core.database.AppPolicyDao
 import com.lifelens.core.database.AuditLogDao
 import com.lifelens.core.database.AuditLogEntity
+import com.lifelens.core.database.HardeningLedgerDao
 import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.database.RecoveryStateDao
 import com.lifelens.core.database.RecoveryStateEntity
@@ -16,6 +17,9 @@ import com.lifelens.core.security.auth.AuthResult
 import com.lifelens.core.security.auth.ParentAuthenticator
 import com.lifelens.core.security.session.ParentSessionManager
 import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.Hardening
+import com.lifelens.device.policy.HardeningOutcome
+import com.lifelens.device.policy.HardeningState
 import com.lifelens.device.policy.OwnerRemoval
 import com.lifelens.device.policy.SuspensionState
 import com.lifelens.device.policy.UninstallBlockOutcome
@@ -32,9 +36,9 @@ sealed interface RecoveryResult {
 
     /**
      * Recovery has started but these packages are still suspended or still blocked from being
-     * uninstalled, so Device Owner was KEPT (removing it now could leave them stuck: neither a
-     * suspension nor an uninstall block can be lifted once LifeLens is no longer Device Owner).
-     * Recovery stays in progress; try again.
+     * uninstalled, or these device protections (listed as "protection: <key>") are still on, so
+     * Device Owner was KEPT (removing it now could leave them stuck: none of them can be lifted
+     * once LifeLens is no longer Device Owner). Recovery stays in progress; try again.
      */
     data class AppsStillRestricted(val packages: Set<String>) : RecoveryResult
 
@@ -68,8 +72,10 @@ sealed interface RecoveryResume {
  *   ledger existed). Lifting an app that is not suspended is harmless.
  * - Every one of those apps is also unblocked for uninstalling (an uninstall block outlives
  *   Device Owner and would leave the app impossible to uninstall).
+ * - Every device-hardening item is turned off too (all of them, whatever the ledger says, so a
+ *   lost ledger can't leave one behind), and the ledger records that none is wanted any more.
  * - Device Owner is removed only when every one of those apps is verified not suspended and
- *   not uninstall-blocked.
+ *   not uninstall-blocked, and every hardening item is verified off.
  *   Otherwise Device Owner is kept so the remaining apps can still be lifted, and recovery can
  *   be retried.
  * - After a crash or reboot, [resumeAfterRestart] keeps lifting restrictions without any
@@ -84,6 +90,7 @@ class RecoveryCoordinator @Inject constructor(
     private val auditDao: AuditLogDao,
     private val ledgerDao: SuspensionLedgerDao,
     private val recoveryDao: RecoveryStateDao,
+    private val hardeningDao: HardeningLedgerDao,
     private val clock: Clock,
     private val elapsedClock: ElapsedClock,
     private val lock: PolicyLock,
@@ -137,6 +144,7 @@ class RecoveryCoordinator @Inject constructor(
 
         if (!controller.isDeviceOwner()) {
             policyDao.clearAllRestrictions(clock.nowMillis())
+            hardeningDao.unwantAll(clock.nowMillis())
             complete(startedAt, "LifeLens was not Device Owner")
             return RecoveryResult.Completed(deviceOwnerWasAlreadyGone = true)
         }
@@ -168,8 +176,9 @@ class RecoveryCoordinator @Inject constructor(
     }
 
     /**
-     * Lifts every restriction LifeLens may have made (suspension and uninstall block); returns the
-     * apps still suspended or still blocked afterwards.
+     * Lifts every restriction LifeLens may have made (suspension, uninstall block and device
+     * hardening); returns what is still in force afterwards: package names, and
+     * "protection: <key>" for hardening.
      */
     private suspend fun liftEverything(): Set<String> {
         val candidates = sortedSetOf<String>().apply {
@@ -189,7 +198,15 @@ class RecoveryCoordinator @Inject constructor(
             val unblockFailures = candidates.filter { controller.setUninstallBlocked(it, blocked = false) != UninstallBlockOutcome.Applied }
             LifeLensLog.i(TAG, "Recovery uninstall unblock of ${candidates.size} app(s): failed=$unblockFailures")
         }
-        return candidates.filterTo(sortedSetOf()) { pkg ->
+        // Device hardening: every item, not only those in the ledger; turning off is harmless.
+        hardeningDao.unwantAll(clock.nowMillis())
+        val hardeningLeft = Hardening.entries.filter { h ->
+            val outcome = controller.setHardening(h, on = false)
+            // Unknown counts as still on: Device Owner must not go while we cannot tell.
+            controller.hardeningState(h) != HardeningState.Off || outcome != HardeningOutcome.Applied
+        }
+        if (hardeningLeft.isNotEmpty()) LifeLensLog.e(TAG, "Recovery could not lift hardening: ${hardeningLeft.map { it.auditKey }}")
+        val appsLeft = candidates.filterTo(sortedSetOf()) { pkg ->
             when (controller.suspensionState(pkg)) {
                 // Uninstalled: nothing to lift, and nothing left that could be stuck.
                 SuspensionState.NotInstalled -> false
@@ -201,6 +218,7 @@ class RecoveryCoordinator @Inject constructor(
                 }
             }
         }
+        return appsLeft.apply { hardeningLeft.mapTo(this) { "$HARDENING_PREFIX${it.auditKey}" } }
     }
 
     private suspend fun complete(startedAt: Long, detail: String) {
@@ -236,6 +254,9 @@ class RecoveryCoordinator @Inject constructor(
     companion object {
         private const val TAG = "Recovery"
         const val ACTION_RECOVERY = "RECOVERY"
+
+        /** Marks a hardening item in the "still restricted" set, e.g. "protection: no_safe_boot". */
+        const val HARDENING_PREFIX = "protection: "
         const val OUTCOME_NOT_AUTHORIZED = "NOT_AUTHORIZED"
         const val OUTCOME_STARTED = "STARTED"
         const val OUTCOME_RESUMED = "RESUMED"

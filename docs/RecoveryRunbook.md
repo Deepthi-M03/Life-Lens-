@@ -22,11 +22,17 @@ What happens inside, in this order (the audit log shows `RECOVERY · STARTED`, t
 1. A recovery marker is saved. From now on nothing can be restricted again, and the start-up
    "re-check restrictions" is paused.
 2. Stored restrictions are cleared, then every app LifeLens ever suspended is unsuspended and
-   allowed to be uninstalled again.
-3. Each of those apps is checked with Android.
-4. Only if none is still suspended or blocked from uninstalling: LifeLens gives up Device Owner,
-   and Android confirms it. (A leftover uninstall block would outlive LifeLens and leave that app
-   impossible to uninstall.)
+   allowed to be uninstalled again. Every "Protect this phone" item is turned off, whether or
+   not LifeLens remembers turning it on.
+3. Each of those apps, and each protection, is checked with Android.
+4. Only if no app is still suspended or blocked from uninstalling, and no protection is still on:
+   LifeLens gives up Device Owner, and Android confirms it. (Leftovers would outlive LifeLens and
+   could no longer be lifted.)
+
+After removal with "Protect this phone" on, **USB debugging stays off**: Android switches it off
+when debugging is blocked and does not switch it back on. Turn it on again in Settings →
+Developer options if you need it (seen on the emulator, see Evidence below; on a phone where
+Developer options was never turned on, first tap Settings → About phone → Build number 7 times).
 
 ## When something goes wrong
 
@@ -38,7 +44,7 @@ What happens inside, in this order (the audit log shows `RECOVERY · STARTED`, t
 | "The stored PIN is damaged" | The PIN file is corrupt | Use the recovery code |
 | "That is not a recovery code" | Wrong length or characters (not counted as a try) | Codes look like `ABCDE-12345-FGHJK-67890`; dashes, spaces and case don't matter, and O/I/L are read as 0/1/1 |
 | "No parent PIN has been set up yet" | No PIN exists, so there is nothing to check | LifeLens shows only PIN setup in this state: set a PIN, then remove |
-| "Not finished: these apps are still restricted: …" | Android didn't lift them; LifeLens is **still Device Owner** on purpose, so it can keep trying | Press the button again. If the same app stays listed, note its name and see "Stuck" below |
+| "Not finished: still restricted: …" | Android didn't lift these apps or protections (`protection: …`); LifeLens is **still Device Owner** on purpose, so it can keep trying | Press the button again. If the same item stays listed, note its name and see "Stuck" below |
 | "Every restriction was lifted, but Android did not remove LifeLens as Device Owner" | Step 4 was refused | Press the button again. If it keeps failing, see "Stuck" below |
 | Phone rebooted or LifeLens crashed during removal | The marker is still "in progress" | Open LifeLens: it lifts restrictions again on its own (it never removes Device Owner by itself). Then run removal again |
 | PIN **and** recovery code both lost | No secret can be checked | Only a factory reset removes LifeLens. **It erases everything on the phone.** |
@@ -50,8 +56,8 @@ If removal keeps stopping at the same step:
 1. Read the Audit log tab: the latest `RECOVERY` entry says what failed.
 2. Retrying is always safe: each step can run again.
 3. Last resort: **factory reset** (Settings → System → Reset options → Erase all data). This
-   removes LifeLens and all data on the phone. LifeLens does not block factory reset in this
-   milestone.
+   removes LifeLens and all data on the phone. LifeLens never blocks factory reset, by design,
+   so this always remains possible.
 
 ## Developer checks (ADB)
 
@@ -133,3 +139,24 @@ Signed release build, no wipe (the emulator was clean after stage 2), Pixel_6 AP
 
 LifeLens could not be force-stopped while Device Owner, so a crash was simulated with
 `am crash` + `am kill`.
+
+### Phone protections (Milestone 3, stage 4), 2026-12-19
+
+Signed release build, no wipe (clean emulator after stage 3), Pixel_6 API 36. A test app was
+restricted first, so removal had to lift an app restriction and the protections together.
+
+| Check | Result |
+|---|---|
+| Before turning on | All five items "allowed" as read from Android; `dumpsys user` showed none of the restrictions |
+| "Phone protections" on | "Phone protections are on."; all five items "blocked" as read back from Android; five `HARDEN · APPLIED` audit entries |
+| USB debugging blocked | adb went `offline` at once; the rest of the test was done through the emulator window |
+| Removal with the **PIN on the pad** | "Done. Every restriction was lifted…"; audit `RECOVERY · STARTED` (PIN) → `COMPLETED` ("Device Owner removed") |
+| After a cold restart of the emulator (`-no-snapshot-load`) | LifeLens shows Device Owner "Not active"; the test app's icon is no longer greyed |
+| Developer options | Opened normally (Android refuses it while debugging is blocked). USB debugging was **off** and had to be switched on by hand; adb then reconnected without a new authorization prompt |
+| Over adb afterwards | `no owners`; test app `suspended=false`; `dumpsys user` lists none of `no_add_user`, `no_safe_boot`, `no_debugging_features`; `dumpsys device_policy` keeps empty entries for these three keys with per-admin and resolved policy `null` |
+| Uninstall | LifeLens and the test app both uninstalled with `adb uninstall` |
+
+Not tested on a device: actually trying safe mode, adding a user or installing a third-party
+keyboard or accessibility app while protections are on; an item Android refuses; the background
+re-check re-applying a lost item; the disabled switch in a debug build; the Room v2 → v3 upgrade
+of an existing install (all unit-tested). Factory reset was not tried (it is never blocked).

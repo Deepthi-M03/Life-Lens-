@@ -19,7 +19,7 @@ compiled but not exercised; **Planned** = not built.
 | Block uninstalling LifeLens while Device Owner | Verified (release build) | adb and Settings refuse it ("Blocked by work policy") |
 | Block uninstalling restricted apps | Verified (release build) | adb (`DELETE_FAILED_OWNER_BLOCKED`) and Settings refuse it; lifted when the restriction is lifted or LifeLens is removed |
 | Re-restrict an app that comes back after being uninstalled | Unit-tested | Can't be reproduced on a device while the block works |
-| Hardening restrictions (extra users, safe boot, debugging, keyboards) | Planned | Milestone 3, release builds only |
+| "Protect this phone": no extra users, no safe mode, no USB debugging, system keyboards and accessibility services only | **Verified on emulator** (release build): applied, then lifted by removal | Milestone 3 stage 4; release builds only. Factory reset is never blocked |
 | QR / setup-wizard provisioning | Built | Activities exist; flow never run (Milestone 7) |
 
 ## Parent controls

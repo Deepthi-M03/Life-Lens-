@@ -27,4 +27,16 @@ object Migrations {
             )
         }
     }
+
+    /**
+     * v2 → v3 (Milestone 3, stage 4): adds `hardening_ledger`. Purely additive.
+     */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `hardening_ledger` (`restriction` TEXT NOT NULL, `wanted` INTEGER NOT NULL, " +
+                    "`firstAttemptAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`restriction`))",
+            )
+        }
+    }
 }
