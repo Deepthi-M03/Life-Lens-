@@ -20,6 +20,16 @@ class AuditRetentionNamesTest {
     }
 
     @Test
+    fun `refusals are the outcomes written when an attempt is refused`() {
+        assertEquals(
+            listOf(RecoveryCoordinator.OUTCOME_NOT_AUTHORIZED, PolicyRepository.OUTCOME_AUTH_REQUIRED, PolicyRepository.OUTCOME_RECOVERY_IN_PROGRESS),
+            AuditRetention.REFUSAL_OUTCOMES,
+        )
+        // NOT_AUTHORIZED is only ever written with the RECOVERY action, which is kept.
+        assertEquals(true, AuditRetention.isRefusal(RecoveryCoordinator.ACTION_RECOVERY, RecoveryCoordinator.OUTCOME_NOT_AUTHORIZED))
+    }
+
+    @Test
     fun `lift actions are the actions that can restrict an app`() {
         assertEquals(
             listOf(PolicyRepository.ACTION_SUSPEND, PolicyRepository.ACTION_RECONCILE, PolicyRepository.ACTION_BLOCK_UNINSTALL),

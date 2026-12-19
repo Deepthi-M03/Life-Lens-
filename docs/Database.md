@@ -2,8 +2,7 @@
 
 ## On-device (Room, `android/core/database`)
 
-Schema version 3 (Milestone 3, stage 4). Stage 6 (audit retention) needed no schema change, so
-there is no v4 yet. The exported schema JSON for every version is in
+Schema version 4 (Milestone 3, stage 6). The exported schema JSON for every version is in
 `android/core/database/schemas/` and is committed.
 There is **no destructive-migration fallback**: every schema change needs an explicit, tested
 `Migration`, because silently losing `app_policy` would silently drop restrictions.
@@ -12,6 +11,7 @@ There is **no destructive-migration fallback**: every schema change needs an exp
 |---|---|---|
 | 1 → 2 | Adds `suspension_ledger` and `recovery_state`; existing tables untouched | `DatabaseMigrationTest` (builds a real v1 file from `1.json`, checks Room's v2 validation and data); real upgrade on the emulator kept all rows |
 | 2 → 3 | Adds `hardening_ledger`; existing tables untouched | `DatabaseMigrationTest` (builds a real v2 file from `2.json`; checks Room's v3 validation, every v2 row, a 1 → 3 chain, and that the migration SQL equals `3.json`). Not yet run as a real upgrade on a device |
+| 3 → 4 | `audit_log` gains `repeatCount` (default 1) and `lastTimestampMillis` (set to each row's own `timestampMillis`); no row is otherwise changed or deleted, other tables untouched | `DatabaseMigrationTest` (builds a real v3 file from `3.json` with rows in every table and a recovery in progress; checks Room's v4 validation, every row and id, `PRAGMA integrity_check`, that opening trims nothing, the first inserts afterwards, that Room refuses a v3 file without this migration, and that `3.json` plus this SQL equals `4.json`); `MigrationDeviceTest` on the phone's own SQLite; real upgrades on the emulator ([Recovery runbook](RecoveryRunbook.md#audit-retention-milestone-3-stage-6-2026-12-19)) |
 
 API 29 ships SQLite 3.22, which has no `UPSERT`: DAO code uses `INSERT OR IGNORE` + `UPDATE`.
 
@@ -26,25 +26,36 @@ API 29 ships SQLite 3.22, which has no `UPSERT`: DAO code uses `INSERT OR IGNORE
 
 ### `audit_log`
 
-Append-only and bounded (Milestone 3, stage 6, `AuditRetention`). Index on `timestampMillis`.
+Kept short without ever deleting a security entry (Milestone 3, stage 6, `AuditRetention`,
+schema v4). Index on `timestampMillis`.
 
-Every insert (`AuditLogDao.insert`) trims the log in the same transaction. There are two groups,
-and each is trimmed on its own, so routine entries can never push out security entries:
+Every insert (`AuditLogDao.insert`) runs in one transaction. Entries fall into two groups:
 
 | Group | Entries | Kept |
 |---|---|---|
-| Security and recovery | Every `RECOVERY` entry (including wrong PIN or code), `HARDEN`, `UNHARDEN`, and any entry with outcome `AUTH_REQUIRED` or `RECOVERY_IN_PROGRESS` | Newest 5000 |
+| Security and recovery | Every `RECOVERY` entry (including wrong PIN or code), `HARDEN`, `UNHARDEN`, and any entry with outcome `AUTH_REQUIRED` or `RECOVERY_IN_PROGRESS` | **All; never deleted** |
 | Routine | Everything else | Newest 1000 |
 
-* "Newest" means by `id` (write order), not `timestampMillis`, so changing the phone's clock
-  can't decide which entries survive.
+* **Repeated refusals share one row.** A refused attempt (outcome `NOT_AUTHORIZED`,
+  `AUTH_REQUIRED` or `RECOVERY_IN_PROGRESS`) identical to an earlier refusal in action, package,
+  outcome and detail adds 1 to that row's `repeatCount` and sets its `lastTimestampMillis`
+  instead of adding a row. Only refusals since the last other security entry are matched, so a
+  recovery start or a protection change still separates the attempts before it from those after
+  it. The audit screen shows "N times in total, last at …". This is what stops a flood: hours of
+  tapping "Lift restrictions…" during a PIN lockout, or a locked switch, stay a handful of rows
+  (JVM test: 10,100 refused attempts → 5 rows).
+* The security group still grows with real events: each recovery start, resume or result and
+  each protection change (these need the parent's secret or a recovery already started), plus
+  one row per distinct refusal after each of them. There is no cap on it.
+* Routine trimming is by `id` (write order), not `timestampMillis`, so changing the phone's clock
+  can't decide which entries survive. The audit screen lists by latest activity.
 * Recovery treats any app named in a `SUSPEND`, `RECONCILE` or `BLOCK_UNINSTALL` entry as possibly
-  restricted. Before such an entry is deleted, its app is added to `suspension_ledger`, so trimming
-  never shrinks the set of apps recovery lifts. Once recovery has completed this step is skipped.
+  restricted. Before such a routine entry is deleted, its app is added to `suspension_ledger`, so
+  trimming never shrinks the set of apps recovery lifts. Once recovery has completed this step is
+  skipped.
 * The SQL uses only plain subqueries, because API 29 ships SQLite 3.22, which has no window
-  functions. It was checked on the phone's own SQLite by `AuditRetentionDeviceTest` on API 29
-  (3.22.0) and API 35 (3.44.3).
-* At most 6000 rows of a few short strings each, well under 1 MB.
+  functions or `UPSERT`. It was run on the phone's own SQLite by `AuditRetentionDeviceTest` and
+  `MigrationDeviceTest`.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -54,6 +65,8 @@ and each is trimmed on its own, so routine entries can never push out security e
 | `packageName` | TEXT NULL | |
 | `outcome` | TEXT | `APPLIED`, `REJECTED`, `NOT_DEVICE_OWNER`, `FAILED`, `AUTH_REQUIRED`, `RECOVERY_IN_PROGRESS`; for `RECOVERY`: `NOT_AUTHORIZED`, `STARTED`, `RESUMED`, `APPS_STILL_RESTRICTED`, `OWNER_NOT_REMOVED`, `COMPLETED` |
 | `detail` | TEXT NULL | Rejection reason or error message |
+| `repeatCount` | INTEGER, default 1 (v4) | How many identical refusals in a row this entry stands for |
+| `lastTimestampMillis` | INTEGER, default 0 (v4) | Time of the latest of them; equals `timestampMillis` for a single entry (the migration sets it so) |
 
 ### `suspension_ledger` (v2)
 

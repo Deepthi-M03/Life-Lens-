@@ -74,7 +74,7 @@ class DatabaseMigrationTest {
         val newId = db.auditLogDao().insert(AuditLogEntity(timestampMillis = 500, action = "SUSPEND", packageName = "a", outcome = "APPLIED", detail = null))
         assertEquals(3L, newId)
         assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()!!.phase)
-        assertEquals(3, readUserVersion())
+        assertEquals(4, readUserVersion())
     }
 
     @Test
@@ -82,7 +82,7 @@ class DatabaseMigrationTest {
         createV1Database { }
         val db = openCurrent()
         assertEquals(emptyList<AppPolicyEntity>(), db.appPolicyDao().observeAll().first())
-        assertEquals(3, readUserVersion())
+        assertEquals(4, readUserVersion())
     }
 
     @Test
@@ -116,7 +116,7 @@ class DatabaseMigrationTest {
             listOf(HardeningLedgerEntity("no_add_user", false, 40, 50), HardeningLedgerEntity("no_safe_boot", false, 20, 50)),
             db.hardeningLedgerDao().all(),
         )
-        assertEquals(3, readUserVersion())
+        assertEquals(4, readUserVersion())
     }
 
     @Test
@@ -168,10 +168,144 @@ class DatabaseMigrationTest {
     }
 
     @Test
+    fun `3 to 4 keeps every v3 row in every table, ids included, and trims nothing on open`() = runTest {
+        createDatabase(3) { db ->
+            db.insertOrThrow("app_policy", null, policy("com.example.game", restricted = true, age = "TEEN", at = 10))
+            db.insertOrThrow("app_policy", null, policy("com.example.maps", restricted = false, age = null, at = 11))
+            db.insertOrThrow("suspension_ledger", null, ContentValues().apply {
+                put("packageName", "com.example.game"); put("firstAttemptAtMillis", 5L); put("lastAttemptAtMillis", 6L)
+            })
+            db.insertOrThrow("hardening_ledger", null, ContentValues().apply {
+                put("restriction", "no_safe_boot"); put("wanted", 1); put("firstAttemptAtMillis", 7L); put("updatedAtMillis", 8L)
+            })
+            db.insertOrThrow("recovery_state", null, ContentValues().apply {
+                put("id", RecoveryStateEntity.SINGLE_ROW_ID); put("phase", "IN_PROGRESS"); put("startedAtMillis", 9L)
+                put("updatedAtMillis", 10L); put("detail", "still restricted: com.example.game")
+            })
+            db.insertOrThrow("audit_log", null, audit(ts = 100, action = "SUSPEND", pkg = "com.example.old", outcome = "APPLIED"))
+            db.insertOrThrow("audit_log", null, audit(ts = 101, action = "RECOVERY", pkg = null, outcome = "NOT_AUTHORIZED", detail = "PIN: WRONG"))
+            db.insertOrThrow("audit_log", null, audit(ts = 102, action = "HARDEN", pkg = null, outcome = "APPLIED", detail = "no_safe_boot"))
+            // More routine entries than the limit, as a long-used v3 install could have.
+            repeat(AuditRetention.ROUTINE_LIMIT + 200) { db.insertOrThrow("audit_log", null, audit(ts = 200L + it, action = "UNSUSPEND", pkg = "p$it", outcome = "APPLIED")) }
+        }
+        val v3Audit = readV3Audit()
+
+        val db = openCurrent()
+
+        assertEquals(4, readUserVersion())
+        assertEquals(
+            listOf(
+                AppPolicyEntity("com.example.game", restricted = true, minimumAgeGroup = "TEEN", updatedAtMillis = 10),
+                AppPolicyEntity("com.example.maps", restricted = false, minimumAgeGroup = null, updatedAtMillis = 11),
+            ),
+            db.appPolicyDao().observeAll().first(),
+        )
+        assertEquals(listOf(SuspensionLedgerEntity("com.example.game", 5, 6)), db.suspensionLedgerDao().all())
+        assertEquals(listOf(HardeningLedgerEntity("no_safe_boot", true, 7, 8)), db.hardeningLedgerDao().all())
+        assertEquals(
+            RecoveryStateEntity(phase = RecoveryPhase.IN_PROGRESS, startedAtMillis = 9, updatedAtMillis = 10, detail = "still restricted: com.example.game"),
+            db.recoveryStateDao().get(),
+        )
+        // Every audit row unchanged (id, time, action, package, outcome, detail), each counted once
+        // with its own time as the latest; opening the database deletes nothing.
+        val migrated = db.auditLogDao().observeRecent(Int.MAX_VALUE).first().sortedBy { it.id }
+        assertEquals(v3Audit, migrated.map { AuditLogEntity(it.id, it.timestampMillis, it.action, it.packageName, it.outcome, it.detail) })
+        assertTrue(migrated.all { it.repeatCount == 1 && it.lastTimestampMillis == it.timestampMillis })
+        assertEquals(AuditRetention.ROUTINE_LIMIT + 203, migrated.size)
+        assertEquals(
+            "PRAGMA integrity_check",
+            "ok",
+            db.openHelper.readableDatabase.query("PRAGMA integrity_check").use { it.moveToFirst(); it.getString(0) },
+        )
+    }
+
+    @Test
+    // Short name on purpose: Robolectric puts each test's files in a folder named after the test,
+    // and a long name pushes the database's "-wal" file past the Windows path limit.
+    fun `3 to 4 then first entry trims safely`() = runTest {
+        createDatabase(3) { db ->
+            db.insertOrThrow("audit_log", null, audit(ts = 1, action = "SUSPEND", pkg = "com.example.m1only", outcome = "APPLIED"))
+            db.insertOrThrow("audit_log", null, audit(ts = 2, action = "RECOVERY", pkg = null, outcome = "NOT_AUTHORIZED", detail = "PIN: LOCKED_OUT"))
+            db.beginTransaction()
+            try {
+                repeat(AuditRetention.ROUTINE_LIMIT + 200) { db.insertOrThrow("audit_log", null, audit(ts = 3, action = "UNSUSPEND", pkg = "noise", outcome = "APPLIED")) }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+        val db = openCurrent()
+
+        // A repeat of the v3 refusal is counted on the migrated row; then a routine entry trims.
+        db.auditLogDao().insert(AuditLogEntity(timestampMillis = 50, action = "RECOVERY", packageName = null, outcome = "NOT_AUTHORIZED", detail = "PIN: LOCKED_OUT"))
+        db.auditLogDao().insert(AuditLogEntity(timestampMillis = 60, action = "UNSUSPEND", packageName = "noise", outcome = "APPLIED", detail = null))
+
+        val audit = db.auditLogDao().observeRecent(Int.MAX_VALUE).first()
+        assertEquals(AuditRetention.ROUTINE_LIMIT + 1, audit.size)
+        val refusal = audit.single { it.action == "RECOVERY" }
+        assertEquals(2 to 50L, refusal.repeatCount to refusal.lastTimestampMillis)
+        assertTrue(audit.none { it.packageName == "com.example.m1only" })
+        assertEquals(listOf("com.example.m1only"), db.suspensionLedgerDao().all().map { it.packageName })
+    }
+
+    @Test
+    fun `without the 3 to 4 migration Room refuses to open and the v3 data is left intact`() = runTest {
+        createDatabase(3) { db ->
+            db.insertOrThrow("app_policy", null, policy("com.example.game", true, null, 1))
+            db.insertOrThrow("audit_log", null, audit(ts = 1, action = "RECOVERY", pkg = null, outcome = "STARTED"))
+        }
+
+        val upTo3 = Room.databaseBuilder(context, LifeLensDatabase::class.java, TEST_DB)
+            .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3)
+            .allowMainThreadQueries().build()
+        try {
+            upTo3.appPolicyDao().restricted()
+            fail("expected Room to refuse a v3 database without the 3 to 4 migration")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message, e.message!!.contains("migration", ignoreCase = true))
+        } finally {
+            upTo3.close()
+        }
+
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            assertEquals(3, db.version)
+            db.rawQuery("SELECT COUNT(*) FROM audit_log", null).use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+            db.rawQuery("SELECT packageName FROM app_policy WHERE restricted = 1", null).use { c ->
+                assertTrue(c.moveToFirst()); assertEquals("com.example.game", c.getString(0))
+            }
+        }
+    }
+
+    @Test
+    fun `3 to 4 SQL adds exactly the columns of the exported v4 schema and nothing else changes`() {
+        val v3 = schema(3)
+        val v4 = schema(4)
+        val recorder = RecordingSql()
+        Migrations.MIGRATION_3_4.migrate(recorder.proxy)
+
+        val v4AuditSql = v4.entity("audit_log").getString("createSql")
+        val added = recorder.statements.filter { it.startsWith("ALTER TABLE `audit_log` ADD COLUMN ") }
+            .map { it.removePrefix("ALTER TABLE `audit_log` ADD COLUMN ") }
+        assertEquals(listOf("`repeatCount` INTEGER NOT NULL DEFAULT 1", "`lastTimestampMillis` INTEGER NOT NULL DEFAULT 0"), added)
+        added.forEach { assertTrue("$it not in 4.json", v4AuditSql.contains(it)) }
+        assertEquals("UPDATE `audit_log` SET `lastTimestampMillis` = `timestampMillis`", recorder.statements.last())
+        assertEquals(3, recorder.statements.size)
+        // v3 + the two columns = v4 for audit_log; every other table and every index is identical.
+        assertEquals(
+            v3.entity("audit_log").getString("createSql").removeSuffix(")") + ", " + added.joinToString(", ") + ")",
+            v4AuditSql,
+        )
+        for (name in listOf("app_policy", "suspension_ledger", "recovery_state", "hardening_ledger")) {
+            assertEquals(name, v3.entity(name).toString(), v4.entity(name).toString())
+        }
+        assertEquals(v3.entity("audit_log").optJSONArray("indices").toString(), v4.entity("audit_log").optJSONArray("indices").toString())
+    }
+
+    @Test
     fun `every migration covers one version step and they chain to the current version`() {
         val steps = LifeLensDatabase.ALL_MIGRATIONS.map { it.startVersion to it.endVersion }
-        assertEquals(listOf(1 to 2, 2 to 3), steps)
-        assertEquals(schema(3).getInt("version"), steps.last().second)
+        assertEquals(listOf(1 to 2, 2 to 3, 3 to 4), steps)
+        assertEquals(schema(4).getInt("version"), steps.last().second)
     }
 
     // --- helpers -------------------------------------------------------------------------------
@@ -207,6 +341,18 @@ class DatabaseMigrationTest {
             .allowMainThreadQueries()
             .build()
             .also { opened = it }
+
+    /** The v3 audit rows, read straight from the file before Room opens it. */
+    private fun readV3Audit(): List<AuditLogEntity> =
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT id, timestampMillis, action, packageName, outcome, detail FROM audit_log ORDER BY id", null).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(AuditLogEntity(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5)))
+                    }
+                }
+            }
+        }
 
     private fun readUserVersion(): Int =
         opened!!.openHelper.readableDatabase.query("PRAGMA user_version").use { c -> c.moveToFirst(); c.getInt(0) }

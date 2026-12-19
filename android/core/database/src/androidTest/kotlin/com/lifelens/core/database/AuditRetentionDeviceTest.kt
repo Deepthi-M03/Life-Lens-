@@ -36,20 +36,32 @@ class AuditRetentionDeviceTest {
     fun close() = db.close()
 
     @Test
-    fun trimsEachGroupAndKeepsLiftCandidates() = runBlocking {
+    fun trimsRoutineOnlyAndKeepsLiftCandidates() = runBlocking {
         dao.insertOnly(entry("SUSPEND", "APPLIED", "old.app"))
         dao.insertOnly(entry("SUSPEND", "AUTH_REQUIRED", "refused.app"))
         repeat(AuditRetention.ROUTINE_LIMIT + 20) { dao.insertOnly(entry("UNSUSPEND", "APPLIED", "p$it")) }
-        repeat(AuditRetention.KEPT_LIMIT + 20) { dao.insertOnly(entry("RECOVERY", "NOT_AUTHORIZED", null)) }
+        repeat(6000) { dao.insertOnly(entry("RECOVERY", "STARTED", null)) }
 
-        dao.insert(entry("RECOVERY", "STARTED", null))
+        dao.insert(entry("UNSUSPEND", "APPLIED", "last"))
 
-        assertEquals(AuditRetention.ROUTINE_LIMIT + AuditRetention.KEPT_LIMIT, dao.count())
+        assertEquals(AuditRetention.ROUTINE_LIMIT + 6001, dao.count())
         val all = dao.observeRecent(Int.MAX_VALUE).first()
         assertEquals(AuditRetention.ROUTINE_LIMIT, all.count { it.action == "UNSUSPEND" })
-        assertTrue(all.any { it.outcome == "STARTED" })
-        assertTrue(all.none { it.packageName == "old.app" || it.packageName == "refused.app" })
-        assertEquals(listOf("old.app", "refused.app"), db.suspensionLedgerDao().all().map { it.packageName })
+        assertTrue(all.any { it.packageName == "refused.app" })
+        assertTrue(all.none { it.packageName == "old.app" })
+        assertEquals(listOf("old.app"), db.suspensionLedgerDao().all().map { it.packageName })
+    }
+
+    @Test
+    fun repeatedRefusalsShareARow() = runBlocking {
+        repeat(300) { i ->
+            dao.insert(entry("RECOVERY", "NOT_AUTHORIZED", null, detail = if (i % 2 == 0) "PIN: LOCKED_OUT" else "RECOVERY_CODE: LOCKED_OUT"))
+        }
+        dao.insert(entry("RECOVERY", "STARTED", null, detail = "PIN"))
+        dao.insert(entry("RECOVERY", "NOT_AUTHORIZED", null, detail = "PIN: LOCKED_OUT"))
+
+        val rows = dao.observeRecent(Int.MAX_VALUE).first().sortedBy { it.id }
+        assertEquals(listOf(150, 150, 1, 1), rows.map { it.repeatCount })
     }
 
     @Test
@@ -64,6 +76,6 @@ class AuditRetentionDeviceTest {
         assertEquals(emptyList<SuspensionLedgerEntity>(), db.suspensionLedgerDao().all())
     }
 
-    private fun entry(action: String, outcome: String, pkg: String?) =
-        AuditLogEntity(timestampMillis = 1, action = action, packageName = pkg, outcome = outcome, detail = null)
+    private fun entry(action: String, outcome: String, pkg: String?, detail: String? = null) =
+        AuditLogEntity(timestampMillis = 1, action = action, packageName = pkg, outcome = outcome, detail = detail)
 }

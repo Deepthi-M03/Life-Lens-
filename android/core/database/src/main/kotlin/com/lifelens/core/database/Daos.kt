@@ -29,33 +29,74 @@ interface AppPolicyDao {
 
 @Dao
 interface AuditLogDao {
-    /** Adds [entry] and trims the log to the [AuditRetention] limits, in one transaction. Returns the new id. */
+    /**
+     * Records [entry] and applies [AuditRetention], in one transaction. Returns the id of the row
+     * that now holds it.
+     *
+     * A refused attempt ([AuditRetention.REFUSAL_OUTCOMES]) identical to one already logged in
+     * the current run of refusals is counted on that row ([AuditLogEntity.repeatCount]) instead of
+     * adding a row. A run ends at the next security entry that is not a refusal (for example a
+     * recovery starting, or phone protections changing), so the order of real events is kept.
+     * Every attempt is still recorded; only identical repeats share a row.
+     */
     @Transaction
     suspend fun insert(entry: AuditLogEntity): Long {
+        if (AuditRetention.isRefusal(entry.action, entry.outcome)) {
+            val target = repeatTarget(
+                entry.action, entry.packageName, entry.outcome, entry.detail,
+                AuditRetention.KEPT_ACTIONS, AuditRetention.KEPT_OUTCOMES, AuditRetention.REFUSAL_OUTCOMES,
+            )
+            if (target != null) {
+                countRepeat(target, entry.timestampMillis)
+                return target
+            }
+        }
         val id = insertOnly(entry)
         trim()
         return id
     }
 
-    /** Adds [entry] without trimming. Use [insert]. */
+    /** Adds [entry] as a new row, without counting repeats or trimming. Use [insert]. */
     @Insert
     suspend fun insertOnly(entry: AuditLogEntity): Long
 
     /**
-     * Applies [AuditRetention]. Before an entry that recovery would read as "this app may be
-     * restricted" is deleted, its app is added to the suspension ledger (unless recovery has
-     * completed), so the set of apps recovery lifts never shrinks because of trimming.
+     * Applies [AuditRetention]: deletes the oldest routine entries beyond the limit. Security and
+     * recovery entries are never deleted. Before an entry that recovery would read as "this app
+     * may be restricted" is deleted, its app is added to the suspension ledger (unless recovery
+     * has completed), so the set of apps recovery lifts never shrinks because of trimming.
      */
     @Transaction
     suspend fun trim() {
         val kept = AuditRetention.KEPT_ACTIONS
         val keptOutcomes = AuditRetention.KEPT_OUTCOMES
-        val lift = AuditRetention.LIFT_ACTIONS
-        keepLiftCandidatesOfTrimmedRoutine(kept, keptOutcomes, lift, AuditRetention.ROUTINE_LIMIT)
-        keepLiftCandidatesOfTrimmedKept(kept, keptOutcomes, lift, AuditRetention.KEPT_LIMIT)
+        keepLiftCandidatesOfTrimmedRoutine(kept, keptOutcomes, AuditRetention.LIFT_ACTIONS, AuditRetention.ROUTINE_LIMIT)
         deleteOldRoutine(kept, keptOutcomes, AuditRetention.ROUTINE_LIMIT)
-        deleteOldKept(kept, keptOutcomes, AuditRetention.KEPT_LIMIT)
     }
+
+    /**
+     * The newest row identical to the given refusal, if it lies in the current run of refusals:
+     * no security entry other than a refusal was written after it. `IS` compares NULLs as equal.
+     */
+    @Query(
+        "SELECT id FROM audit_log WHERE action = :action AND packageName IS :packageName " +
+            "AND outcome = :outcome AND detail IS :detail " +
+            "AND id > COALESCE((SELECT MAX(id) FROM audit_log WHERE (action IN (:keptActions) OR outcome IN (:keptOutcomes)) " +
+            "AND outcome NOT IN (:refusalOutcomes)), 0) " +
+            "ORDER BY id DESC LIMIT 1",
+    )
+    suspend fun repeatTarget(
+        action: String,
+        packageName: String?,
+        outcome: String,
+        detail: String?,
+        keptActions: List<String>,
+        keptOutcomes: List<String>,
+        refusalOutcomes: List<String>,
+    ): Long?
+
+    @Query("UPDATE audit_log SET repeatCount = repeatCount + 1, lastTimestampMillis = :nowMillis WHERE id = :id")
+    suspend fun countRepeat(id: Long, nowMillis: Long)
 
     // Retention orders by id (insertion order), not by timestamp: changing the phone's clock
     // must not decide which entries survive. Plain subqueries, no window functions: API 29 ships
@@ -74,35 +115,17 @@ interface AuditLogDao {
     suspend fun keepLiftCandidatesOfTrimmedRoutine(keptActions: List<String>, keptOutcomes: List<String>, liftActions: List<String>, routineLimit: Int)
 
     @Query(
-        "INSERT OR IGNORE INTO suspension_ledger (packageName, firstAttemptAtMillis, lastAttemptAtMillis) " +
-            "SELECT packageName, MIN(timestampMillis), MAX(timestampMillis) FROM audit_log " +
-            "WHERE packageName IS NOT NULL AND action IN (:liftActions) " +
-            "AND (action IN (:keptActions) OR outcome IN (:keptOutcomes)) " +
-            "AND id NOT IN (SELECT id FROM audit_log WHERE (action IN (:keptActions) OR outcome IN (:keptOutcomes)) " +
-            "ORDER BY id DESC LIMIT :keptLimit) " +
-            "AND NOT EXISTS (SELECT 1 FROM recovery_state WHERE phase = 'COMPLETED') " +
-            "GROUP BY packageName",
-    )
-    suspend fun keepLiftCandidatesOfTrimmedKept(keptActions: List<String>, keptOutcomes: List<String>, liftActions: List<String>, keptLimit: Int)
-
-    @Query(
         "DELETE FROM audit_log WHERE NOT (action IN (:keptActions) OR outcome IN (:keptOutcomes)) " +
             "AND id NOT IN (SELECT id FROM audit_log WHERE NOT (action IN (:keptActions) OR outcome IN (:keptOutcomes)) " +
             "ORDER BY id DESC LIMIT :limit)",
     )
     suspend fun deleteOldRoutine(keptActions: List<String>, keptOutcomes: List<String>, limit: Int)
 
-    @Query(
-        "DELETE FROM audit_log WHERE (action IN (:keptActions) OR outcome IN (:keptOutcomes)) " +
-            "AND id NOT IN (SELECT id FROM audit_log WHERE (action IN (:keptActions) OR outcome IN (:keptOutcomes)) " +
-            "ORDER BY id DESC LIMIT :limit)",
-    )
-    suspend fun deleteOldKept(keptActions: List<String>, keptOutcomes: List<String>, limit: Int)
-
     @Query("SELECT COUNT(*) FROM audit_log")
     suspend fun count(): Int
 
-    @Query("SELECT * FROM audit_log ORDER BY timestampMillis DESC, id DESC LIMIT :limit")
+    /** Newest first; a row of repeated refusals sorts by its latest attempt. */
+    @Query("SELECT * FROM audit_log ORDER BY lastTimestampMillis DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<AuditLogEntity>>
 
     /** Every package ever named in an entry with one of [actions], whatever the outcome. */

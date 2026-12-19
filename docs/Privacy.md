@@ -17,7 +17,7 @@ anything anywhere. There is no analytics, crash reporting or advertising SDK.
 | Data | Where | Contents | Kept until |
 |---|---|---|---|
 | App policy | Room `lifelens.db`, table `app_policy` | Package name, restricted yes/no, time of change | Uninstall |
-| Audit log | `lifelens.db`, `audit_log` | Time, action (`SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL`, `HARDEN`, `UNHARDEN`, `RECONCILE`, `RECOVERY`), package name, outcome, short detail | Uninstall, and bounded: the newest 1000 routine entries and the newest 5000 security and recovery entries are kept, older ones are deleted ([Database](Database.md#audit_log)) |
+| Audit log | `lifelens.db`, `audit_log` | Time, action (`SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL`, `HARDEN`, `UNHARDEN`, `RECONCILE`, `RECOVERY`), package name, outcome, short detail; for a refused attempt repeated in a row, a count and the latest time | Uninstall. Only the newest 1000 routine entries are kept; security and recovery entries are never deleted, and identical refused attempts in a row are counted on one entry ([Database](Database.md#audit_log)) |
 | Suspension ledger | `lifelens.db`, `suspension_ledger` | Every package LifeLens ever tried to suspend, first and last attempt time | Cleared when recovery completes |
 | Hardening ledger | `lifelens.db`, `hardening_ledger` | Which phone protections the parent wants on, first attempt and last change time. No personal data | Uninstall (recovery marks every row not wanted) |
 | Recovery marker | `lifelens.db`, `recovery_state` | One row: phase, start and update time, short detail | Uninstall |

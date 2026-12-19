@@ -211,7 +211,43 @@ physical phones and OEM builds (Milestone 7).
 
 Trimming must never make recovery miss an app. Recovery lifts every app in the ledger, the stored
 policy, or a `SUSPEND` / `RECONCILE` / `BLOCK_UNINSTALL` audit entry; before such an entry is
-trimmed, its app is added to the ledger. Test emulators only (API 29 wiped first).
+trimmed, its app is added to the ledger. Security and recovery entries are never trimmed
+(schema v4); identical refused attempts in a row are counted on one entry.
+
+What this means when recovering: the audit tab can show an entry such as
+"RECOVERY · NOT_AUTHORIZED … 4 times in total, last at …". That is one entry standing for
+repeated wrong attempts, not a fault. Nothing about removal changes: the PIN, the recovery code
+and, as the last resort, factory reset work as before.
+
+#### Schema v4 (repeat counts, no cap on security entries), 2026-12-19
+
+Test emulators only, each wiped first: `LifeLens_API29` and `LifeLens_API35`. Pixel_5 and Pixel_6
+were not touched. The "old" builds are `b81dece` (schema v3), signed with the same test key.
+
+| Check | Result |
+|---|---|
+| Retention SQL and the v3 → v4 migration on the phone's own SQLite (`AuditRetentionDeviceTest`, `MigrationDeviceTest`: a v3 file made with the exact `3.json` SQL, in WAL mode, whose first access after the upgrade is an audit insert in a transaction) | API 29 (SQLite 3.22.0) and API 35 (SQLite 3.44.3): OK (4 tests) |
+| Signed release, API 29 and API 35: install `b81dece`, provision, set PIN and recovery code, restrict the test app, then update in place to the v4 release | On both: update succeeded; still Device Owner, test app still suspended, LifeLens opened to Status (PIN kept), audit tab still lists the earlier `SUSPEND` and `BLOCK_UNINSTALL` entries; PIN unlock; restriction and Device Owner survived `am crash` + `am kill`; removal with the recovery code: no owner, app unsuspended; both apps uninstalled |
+| API 29, debug builds: `b81dece` provisioned with the test app restricted, database grown via `run-as` to 1523 entries (1503 routine, 20 wrong-PIN `RECOVERY`, one old `SUSPEND` for an app no other table knows), still v3 | Update to the v4 build kept Device Owner and the restriction |
+| First entry after the update (unrestricting the test app), database pulled | `user_version` 4, `PRAGMA integrity_check` ok, both new columns present, `lastTimestampMillis` set on every row; 1020 entries: routine exactly 1000 (newest), all 20 seeded refusals still there as 20 separate rows (old rows are never merged); the old app's entry was trimmed and the app is now in the ledger |
+| Restrict again, then wrong recovery codes on the removal screen | Each refused; still Device Owner and restricted. In the database: one `RECOVERY · NOT_AUTHORIZED · RECOVERY_CODE: MALFORMED` row with `repeatCount` 4; the audit tab (read from the UI dump) shows "4 times in total, last at 8:53:56 PM" |
+| Then remove with the real recovery code | "Done"; no owner, app unsuspended, both apps uninstalled |
+
+Harness notes, so the results file reads correctly: the first seeded run logged two FAIL rows.
+One was "Unlock with PIN" when the session was already unlocked (no pad to tap; the next change
+applied without `AUTH_REQUIRED`). The other: my script typed the wrong code once and tapped three
+times, but LifeLens clears the field after each submit, so only one attempt was made, and the
+database correctly showed a count of 1. The script was fixed to type before every tap and the
+run resumed from the same phone state. A screenshot of the count line was not kept (the capture
+file was corrupted); the UI dump above is the evidence.
+
+Not tested on a device: a lockout lasting hours (the 10,100-attempt flood is a JVM test),
+recovery resumed after a crash with a trimmed log (the resume path reads the same candidates),
+and a real v3 → v4 upgrade on API levels other than 29 and 35.
+
+#### First version (two capped groups, schema v3), 2026-12-19
+
+Superseded by the v4 rework above; kept for the record.
 
 | Check | Result |
 |---|---|
@@ -222,5 +258,4 @@ trimmed, its app is added to the ledger. Test emulators only (API 29 wiped first
 | First entry after the update (unrestricting the test app) | 1020 entries left: routine exactly 1000 (newest), all 20 security entries kept; the old app's entry was trimmed and the app is now in the suspension ledger |
 | Restrict again, then remove with the recovery code | "Done"; no owner, app unsuspended, both apps uninstalled (the extra ledger app is not installed, which recovery treats as nothing to lift) |
 
-Not tested on a device: an install over the 5000 security-entry limit (JVM tests only), and
-recovery resumed after a crash with a trimmed log (the resume path reads the same candidates).
+The 5000 security-entry cap this version had no longer exists.

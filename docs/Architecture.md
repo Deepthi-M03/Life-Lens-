@@ -11,7 +11,7 @@
 │    │                      LifeLensDeviceAdminReceiver, provisioning activities, protected list  │
 │    ├── :device:inventory  PackageManager (launchable apps), UsageStatsManager, AppOps check     │
 │    ├── :core:security     PIN / recovery-code verifiers, Keystore sealing, lockout, session     │
-│    ├── :core:database     Room v3: app_policy, audit_log, suspension/hardening ledgers, recovery│
+│    ├── :core:database     Room v4: app_policy, audit_log, suspension/hardening ledgers, recovery│
 │    └── :core:common       logging facade, Clock, ElapsedClock, BootCounter                      │
 │                                                                                                 │
 │  (M4+) CameraX → on-device face detection / liveness / age-group model (frames never stored)    │

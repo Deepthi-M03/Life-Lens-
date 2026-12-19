@@ -154,4 +154,9 @@
     <!-- Audit -->
     <string name="audit_title">Audit log</string>
     <string name="audit_empty">No actions recorded yet.</string>
+    <!-- A refused attempt repeated N times in a row is one entry: first time above, then this line. -->
+    <plurals name="audit_repeated">
+        <item quantity="one">%1$d time in total, last at %2$s</item>
+        <item quantity="other">%1$d times in total, last at %2$s</item>
+    </plurals>
 </resources>
