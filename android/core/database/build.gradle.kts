@@ -9,6 +9,9 @@ android {
 
     defaultConfig {
         minSdk = 29
+        // Audit trimming SQL on the phone's own SQLite (Android 10 ships 3.22). The test APK is
+        // com.lifelens.core.database.test and needs no Device Owner.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -36,4 +39,7 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

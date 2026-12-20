@@ -11,6 +11,7 @@ import com.lifelens.device.inventory.UsageStatsReader
 import com.lifelens.core.security.session.ParentSessionGate
 import com.lifelens.device.policy.DeviceOwnerStatus
 import com.lifelens.device.policy.SuspensionState
+import com.lifelens.device.policy.UninstallBlockState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,8 @@ data class AppRow(
     val restrictedByPolicy: Boolean,
     /** What Android actually reports right now. */
     val osState: SuspensionState,
+    /** Android reports that uninstalling this app is blocked (by LifeLens). */
+    val uninstallBlocked: Boolean,
     val foregroundMinutes24h: Long?,
 )
 
@@ -52,6 +55,7 @@ private data class DeviceSnapshot(
     val apps: List<InstalledApp>,
     val protected: Set<String>,
     val osStates: Map<String, SuspensionState>,
+    val uninstallBlocked: Set<String>,
     val usage: Map<String, Long>,
 )
 
@@ -90,6 +94,7 @@ class AppsViewModel @Inject constructor(
                         isProtected = app.packageName in snap.protected,
                         restrictedByPolicy = app.packageName in restricted,
                         osState = snap.osStates[app.packageName] ?: SuspensionState.Unknown("not read"),
+                        uninstallBlocked = app.packageName in snap.uninstallBlocked,
                         foregroundMinutes24h = snap.usage[app.packageName]?.let { TimeUnit.MILLISECONDS.toMinutes(it) },
                     )
                 },
@@ -109,6 +114,7 @@ class AppsViewModel @Inject constructor(
                     apps = apps,
                     protected = deviceStatus.protectedPackages(),
                     osStates = apps.associate { it.packageName to deviceStatus.suspensionState(it.packageName) },
+                    uninstallBlocked = blockedAmong(apps.map { it.packageName }),
                     usage = usageReader.foregroundTimeLast24h(),
                 )
             }
@@ -121,9 +127,20 @@ class AppsViewModel @Inject constructor(
             transient.update { it.copy(busyPackage = row.packageName) }
             val result = repository.setRestricted(row.packageName, restricted)
             // Always re-read from the OS so the UI shows what Android reports, not what we asked for.
-            val newState = withContext(io) { deviceStatus.suspensionState(row.packageName) }
-            snapshot.update { snap -> snap?.copy(unlocked = sessionGate.isActive(), osStates = snap.osStates + (row.packageName to newState)) }
+            val (newState, blocked) = withContext(io) {
+                deviceStatus.suspensionState(row.packageName) to blockedAmong(listOf(row.packageName)).isNotEmpty()
+            }
+            snapshot.update { snap ->
+                snap?.copy(
+                    unlocked = sessionGate.isActive(),
+                    osStates = snap.osStates + (row.packageName to newState),
+                    uninstallBlocked = if (blocked) snap.uninstallBlocked + row.packageName else snap.uninstallBlocked - row.packageName,
+                )
+            }
             transient.value = Transient(busyPackage = null, message = UserMessage.Restriction(row.label, restricted, result))
         }
     }
+
+    private fun blockedAmong(packages: List<String>): Set<String> =
+        packages.filterTo(mutableSetOf()) { deviceStatus.uninstallBlockState(it) == UninstallBlockState.Blocked }
 }

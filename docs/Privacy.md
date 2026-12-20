@@ -6,8 +6,10 @@ Milestone 2. Camera and AI features (Milestones 3–4) are not built yet; their 
 
 ## Nothing leaves the device
 
-The Android app declares **no `INTERNET` permission** (checked in the merged debug manifest), so it
-cannot send anything anywhere. There is no analytics, crash reporting or advertising SDK.
+The Android app declares **no `INTERNET` permission** (checked in the merged manifest; the release
+APK's permissions are `PACKAGE_USAGE_STATS`, `RECEIVE_BOOT_COMPLETED` for the after-reboot
+restriction check, and Android's own permission for not-exported receivers), so it cannot send
+anything anywhere. There is no analytics, crash reporting or advertising SDK.
 `android:allowBackup="false"`: Android's cloud and device-to-device backup skip the app's data.
 
 ## What is stored on the device
@@ -15,8 +17,9 @@ cannot send anything anywhere. There is no analytics, crash reporting or adverti
 | Data | Where | Contents | Kept until |
 |---|---|---|---|
 | App policy | Room `lifelens.db`, table `app_policy` | Package name, restricted yes/no, time of change | Uninstall |
-| Audit log | `lifelens.db`, `audit_log` | Time, action (`SUSPEND`, `UNSUSPEND`, `RECONCILE`, `RECOVERY`), package name, outcome, short detail | Uninstall (no pruning yet) |
+| Audit log | `lifelens.db`, `audit_log` | Time, action (`SUSPEND`, `UNSUSPEND`, `BLOCK_UNINSTALL`, `UNBLOCK_UNINSTALL`, `HARDEN`, `UNHARDEN`, `RECONCILE`, `RECOVERY`), package name, outcome, short detail; for a refused attempt repeated in a row, a count and the latest time | Uninstall. Only the newest 1000 routine entries are kept; security and recovery entries are never deleted, and identical refused attempts in a row are counted on one entry ([Database](Database.md#audit_log)) |
 | Suspension ledger | `lifelens.db`, `suspension_ledger` | Every package LifeLens ever tried to suspend, first and last attempt time | Cleared when recovery completes |
+| Hardening ledger | `lifelens.db`, `hardening_ledger` | Which phone protections the parent wants on, first attempt and last change time. No personal data | Uninstall (recovery marks every row not wanted) |
 | Recovery marker | `lifelens.db`, `recovery_state` | One row: phase, start and update time, short detail | Uninstall |
 | PIN verifier | `noBackupFilesDir/parent_auth/pin.sealed` | Salt, iteration count and PBKDF2 hash of the PIN, encrypted with an Android Keystore key | Uninstall |
 | Recovery-code verifier | `parent_auth/recovery.verifier` | Salt, iteration count and PBKDF2 hash of the code (not encrypted: see below) | Uninstall |
@@ -30,7 +33,9 @@ encrypted by LifeLens; it relies on Android's file-based encryption.
 ### Never stored
 
 * **The PIN or the recovery code.** Only salted PBKDF2-HMAC-SHA256 hashes (16-byte salt, at least
-  210,000 iterations) are kept. The recovery code is shown once and not kept in readable form.
+  210,000 iterations) are kept. The recovery code is shown once and not kept in readable form;
+  until the parent confirms it, its hash (and on first setup the PIN's) is held only in memory.
+  PINs are typed on LifeLens's own pad, so no keyboard app sees them.
 * Images, face crops, face embeddings or age estimates (no camera code exists yet; ADR-0004 applies
   when it does).
 * App usage time. The Apps tab reads the last 24 hours from Android's Usage access, if the user

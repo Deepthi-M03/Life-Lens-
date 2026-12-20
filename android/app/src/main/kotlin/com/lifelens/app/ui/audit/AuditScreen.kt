@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -53,6 +54,12 @@ fun AuditScreen(viewModel: AuditViewModel = hiltViewModel()) {
                     e.packageName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     e.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(format.format(Date(e.timestampMillis)), style = MaterialTheme.typography.bodySmall)
+                    if (e.repeatCount > 1) {
+                        Text(
+                            pluralStringResource(R.plurals.audit_repeated, e.repeatCount, e.repeatCount, format.format(Date(e.lastTimestampMillis))),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
                 HorizontalDivider()
             }

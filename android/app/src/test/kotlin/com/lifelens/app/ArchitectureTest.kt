@@ -46,6 +46,38 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `only the policy layer changes uninstall blocks`() {
+        assertEquals(setOf(POLICY_REPOSITORY, RECOVERY_COORDINATOR), filesMatching(Regex("""\bsetUninstallBlocked\s*\(""")))
+    }
+
+    @Test
+    fun `only the policy layer changes device hardening`() {
+        assertEquals(setOf(POLICY_REPOSITORY, RECOVERY_COORDINATOR), filesMatching(Regex("""\bsetHardening\s*\(""")))
+        assertEquals(emptySet<String>(), filesMatching(Regex("""\baddUserRestriction\b|\bsetPermittedInputMethods\b|\bsetPermittedAccessibilityServices\b""")))
+    }
+
+    @Test
+    fun `factory reset is never blocked, so it stays the last-resort recovery`() {
+        // Checked in every module's main sources, comments included: there is no legitimate use.
+        val root = mainSources.absoluteFile.parentFile.parentFile.parentFile.parentFile // android/
+        val hits = root.walkTopDown()
+            .onEnter { it.name != "build" && it.name != ".gradle" }
+            .filter { it.isFile && it.extension == "kt" && "${File.separator}src${File.separator}main${File.separator}" in it.path }
+            .filter { "DISALLOW_FACTORY_RESET" in it.readText() || "no_factory_reset" in it.readText() }
+            .map { it.relativeTo(root).invariantSeparatorsPath }
+            .toSet()
+        assertEquals(emptySet<String>(), hits)
+    }
+
+    @Test
+    fun `PINs are never typed on a keyboard app`() {
+        // Number keyboards are what a PIN text field would use; PINs go through PinEntry instead.
+        assertEquals(emptySet<String>(), filesMatching(Regex("""\bKeyboardType\.(NumberPassword|Number|Phone)\b""")))
+        // The only text field for a secret is the recovery-code field.
+        assertEquals(setOf(SECRET_UI), filesMatching(Regex("""\bPasswordVisualTransformation\b""")))
+    }
+
+    @Test
     fun `only the recovery flow can give up Device Owner`() {
         assertEquals(setOf(RECOVERY_COORDINATOR), filesMatching(Regex("""\bclearDeviceOwner\s*\(|\bclearDeviceOwnerApp\b|\bremoveActiveAdmin\b""")))
     }
@@ -76,6 +108,7 @@ class ArchitectureTest {
     private companion object {
         const val POLICY_REPOSITORY = "com/lifelens/app/data/PolicyRepository.kt"
         const val RECOVERY_COORDINATOR = "com/lifelens/app/data/RecoveryCoordinator.kt"
+        const val SECRET_UI = "com/lifelens/app/ui/parent/SecretUi.kt"
         const val APP_MODULE = "com/lifelens/app/di/AppModule.kt"
     }
 }

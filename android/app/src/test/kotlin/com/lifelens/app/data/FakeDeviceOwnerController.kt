@@ -1,10 +1,15 @@
 package com.lifelens.app.data
 
 import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.Hardening
+import com.lifelens.device.policy.HardeningOutcome
+import com.lifelens.device.policy.HardeningState
 import com.lifelens.device.policy.OwnerRemoval
 import com.lifelens.device.policy.RejectionReason
 import com.lifelens.device.policy.SuspensionOutcome
 import com.lifelens.device.policy.SuspensionState
+import com.lifelens.device.policy.UninstallBlockOutcome
+import com.lifelens.device.policy.UninstallBlockState
 
 /** In-memory stand-in for the OS. Used only in JVM tests; never shipped. */
 class FakeDeviceOwnerController(
@@ -57,6 +62,57 @@ class FakeDeviceOwnerController(
         refuseOwnerRemoval?.let { return OwnerRemoval.Failed(it) }
         deviceOwner = false
         return OwnerRemoval.Removed
+    }
+
+    /** Packages whose uninstall is blocked. Like Android, this survives losing Device Owner. */
+    val uninstallBlocked = mutableSetOf<String>()
+
+    /** Every setUninstallBlocked call, in order. */
+    val blockCalls = mutableListOf<Pair<String, Boolean>>()
+
+    /** Packages for which setUninstallBlocked fails (state unchanged). */
+    var refuseBlockChange: Set<String> = emptySet()
+
+    override fun setUninstallBlocked(packageName: String, blocked: Boolean): UninstallBlockOutcome {
+        blockCalls += packageName to blocked
+        if (!deviceOwner) return UninstallBlockOutcome.NotDeviceOwner
+        if (blocked && packageName !in installed) return UninstallBlockOutcome.NotInstalled
+        if (packageName in refuseBlockChange) return UninstallBlockOutcome.Failed("refused by fake")
+        if (blocked) uninstallBlocked += packageName else uninstallBlocked -= packageName
+        return UninstallBlockOutcome.Applied
+    }
+
+    override fun uninstallBlockState(packageName: String): UninstallBlockState = when {
+        !deviceOwner -> UninstallBlockState.Unknown("not Device Owner")
+        packageName in uninstallBlocked -> UninstallBlockState.Blocked
+        else -> UninstallBlockState.NotBlocked
+    }
+
+    /** Hardening Android reports as on. Survives losing Device Owner, like the real restrictions. */
+    val hardening = mutableSetOf<Hardening>()
+
+    /** Every setHardening call, in order. */
+    val hardeningCalls = mutableListOf<Pair<Hardening, Boolean>>()
+
+    /** Items for which setHardening fails (state unchanged). */
+    var refuseHardening: Set<Hardening> = emptySet()
+
+    /** Simulates the process dying inside a setHardening call (the exception escapes). */
+    var crashInsideHardening: RuntimeException? = null
+
+    override fun setHardening(hardening: Hardening, on: Boolean): HardeningOutcome {
+        hardeningCalls += hardening to on
+        crashInsideHardening?.let { throw it }
+        if (!deviceOwner) return HardeningOutcome.NotDeviceOwner
+        if (hardening in refuseHardening) return HardeningOutcome.Failed("refused by fake")
+        if (on) this.hardening += hardening else this.hardening -= hardening
+        return HardeningOutcome.Applied
+    }
+
+    override fun hardeningState(hardening: Hardening): HardeningState = when {
+        !deviceOwner -> HardeningState.Unknown("not Device Owner")
+        hardening in this.hardening -> HardeningState.On
+        else -> HardeningState.Off
     }
 
     override fun suspensionState(packageName: String): SuspensionState = when {

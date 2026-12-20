@@ -18,11 +18,35 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release signing comes only from environment variables, never from a file in the repository.
+    // Without LIFELENS_RELEASE_KEYSTORE the release build is unsigned (this is how CI builds it).
+    // A Device Owner app can only ever be updated with the same key: see docs/Provisioning.md.
+    val releaseKeystore = providers.environmentVariable("LIFELENS_RELEASE_KEYSTORE").orNull
+    if (releaseKeystore != null) {
+        fun required(name: String): String =
+            providers.environmentVariable(name).orNull
+                ?: error("LIFELENS_RELEASE_KEYSTORE is set but $name is not")
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = required("LIFELENS_RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = required("LIFELENS_RELEASE_KEY_ALIAS")
+                keyPassword = required("LIFELENS_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        // Device hardening (no safe mode, no debugging, ...) is release-only: it would get in the
+        // way of development, and debug builds are testOnly anyway. Recovery lifts it in any build.
+        debug {
+            buildConfigField("boolean", "HARDENING_AVAILABLE", "false")
+        }
         release {
+            buildConfigField("boolean", "HARDENING_AVAILABLE", "true")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Release signing is intentionally not configured yet (Milestone 6).
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

@@ -3,6 +3,7 @@ package com.lifelens.app.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.lifelens.app.testing.JvmSealer
 import com.lifelens.core.common.time.Clock
 import com.lifelens.core.common.time.ElapsedClock
 import com.lifelens.core.database.AppPolicyEntity
@@ -12,9 +13,13 @@ import com.lifelens.core.database.RecoveryPhase
 import com.lifelens.core.database.RecoveryStateEntity
 import com.lifelens.core.security.auth.AuthMethod
 import com.lifelens.core.security.auth.AuthResult
+import com.lifelens.core.security.auth.ConfirmCodeResult
 import com.lifelens.core.security.auth.ParentSecurity
 import com.lifelens.core.security.auth.SetPinResult
-import com.lifelens.app.testing.JvmSealer
+import com.lifelens.device.policy.DeviceOwnerController
+import com.lifelens.device.policy.Hardening
+import com.lifelens.device.policy.HardeningState
+import com.lifelens.device.policy.UninstallBlockState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -58,16 +63,17 @@ class RecoveryCoordinatorTest {
         sealer = JvmSealer()
         security = ParentSecurity.create(tmp.newFolder("auth"), sealer, ElapsedClock { elapsed }) { 1 }
         val setUp = security.authenticator.setUp(PIN.toCharArray()) as SetPinResult.Done
-        recoveryCode = setUp.recoveryCode!!.copyOf()
+        recoveryCode = setUp.recoveryCode!!.text().toCharArray()
+        assertEquals(ConfirmCodeResult.Active, security.authenticator.confirmRecoveryCode(setUp.recoveryCode!!))
 
         val lock = PolicyLock()
         repository = PolicyRepository(
             controller, db.appPolicyDao(), db.auditLogDao(), db.suspensionLedgerDao(), db.recoveryStateDao(),
-            security.sessions, Clock { 1_000L }, lock, dispatcher,
+            db.hardeningLedgerDao(), true, security.sessions, Clock { 1_000L }, lock, dispatcher,
         )
         recovery = RecoveryCoordinator(
             controller, security.authenticator, security.sessions, db.appPolicyDao(), db.auditLogDao(),
-            db.suspensionLedgerDao(), db.recoveryStateDao(), Clock { 2_000L }, ElapsedClock { elapsed }, lock, dispatcher,
+            db.suspensionLedgerDao(), db.recoveryStateDao(), db.hardeningLedgerDao(), Clock { 2_000L }, ElapsedClock { elapsed }, lock, dispatcher,
         )
     }
 
@@ -93,6 +99,8 @@ class RecoveryCoordinatorTest {
         assertEquals(0, controller.ownerRemovalCalls)
         assertEquals(null, db.recoveryStateDao().get())
         assertEquals(RecoveryCoordinator.OUTCOME_NOT_AUTHORIZED, audit().first().outcome)
+        // A fixed label, not a class name (R8 renames classes in release builds).
+        assertEquals("PIN: WRONG", audit().first().detail)
     }
 
     @Test
@@ -202,7 +210,7 @@ class RecoveryCoordinatorTest {
         val fresh = ParentSecurity.create(tmp.newFolder("fresh"), JvmSealer(), ElapsedClock { elapsed }) { 1 }
         val coordinator = RecoveryCoordinator(
             controller, fresh.authenticator, fresh.sessions, db.appPolicyDao(), db.auditLogDao(),
-            db.suspensionLedgerDao(), db.recoveryStateDao(), Clock { 2_000L }, ElapsedClock { elapsed }, PolicyLock(), dispatcher,
+            db.suspensionLedgerDao(), db.recoveryStateDao(), db.hardeningLedgerDao(), Clock { 2_000L }, ElapsedClock { elapsed }, PolicyLock(), dispatcher,
         )
 
         val result = coordinator.recover(AuthMethod.PIN, PIN.toCharArray())
@@ -220,6 +228,7 @@ class RecoveryCoordinatorTest {
         assertEquals(RecoveryResume.AppsLifted(emptySet()), recovery.resumeAfterRestart())
 
         assertFalse(GAME in controller.suspended)
+        assertFalse(GAME in controller.uninstallBlocked)
         assertTrue(controller.deviceOwner)
         assertEquals(0, controller.ownerRemovalCalls)
         assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()?.phase)
@@ -242,6 +251,168 @@ class RecoveryCoordinatorTest {
         assertEquals(RecoveryResume.NothingToResume, recovery.resumeAfterRestart())
         assertEquals(emptyList<Any>(), controller.calls)
         assertTrue(GAME in controller.suspended)
+    }
+
+    // --- Uninstall blocks (M3 stage 2) ---
+
+    @Test
+    fun `uninstall blocks are lifted before Device Owner is removed`() = runTest(dispatcher) {
+        restrict(GAME, VIDEO)
+        assertEquals(setOf(GAME, VIDEO), controller.uninstallBlocked)
+
+        val result = recovery.recover(AuthMethod.PIN, PIN.toCharArray())
+
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = false), result)
+        assertEquals(emptySet<String>(), controller.uninstallBlocked)
+        // Every unblock happened while LifeLens was still Device Owner (the fake refuses otherwise).
+        assertTrue(controller.blockCalls.containsAll(listOf(GAME to false, VIDEO to false)))
+    }
+
+    @Test
+    fun `a block that can't be lifted keeps Device Owner, and a retry finishes`() = runTest(dispatcher) {
+        restrict(GAME)
+        controller.refuseBlockChange = setOf(GAME)
+
+        val first = recovery.recover(AuthMethod.PIN, PIN.toCharArray())
+
+        assertEquals(RecoveryResult.AppsStillRestricted(setOf(GAME)), first)
+        assertFalse(GAME in controller.suspended) // the suspension was still lifted
+        assertTrue(GAME in controller.uninstallBlocked)
+        assertTrue(controller.deviceOwner)
+        assertEquals(0, controller.ownerRemovalCalls)
+        assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()?.phase)
+
+        controller.refuseBlockChange = emptySet()
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = false), recovery.recover(AuthMethod.PIN, PIN.toCharArray()))
+        assertEquals(emptySet<String>(), controller.uninstallBlocked)
+    }
+
+    @Test
+    fun `a restricted app that was uninstalled does not hold up recovery`() = runTest(dispatcher) {
+        restrict(GAME, VIDEO)
+        controller.installed -= GAME
+        controller.suspended -= GAME
+
+        val result = recovery.recover(AuthMethod.RECOVERY_CODE, recoveryCode.copyOf())
+
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = false), result)
+        assertFalse(VIDEO in controller.uninstallBlocked)
+    }
+
+    @Test
+    fun `an unreadable block state is treated as still blocked`() = runTest(dispatcher) {
+        restrict(GAME)
+        val unreadable = object : DeviceOwnerController by controller {
+            override fun uninstallBlockState(packageName: String) = UninstallBlockState.Unknown("test")
+        }
+        val strict = RecoveryCoordinator(
+            unreadable, security.authenticator, security.sessions, db.appPolicyDao(), db.auditLogDao(),
+            db.suspensionLedgerDao(), db.recoveryStateDao(), db.hardeningLedgerDao(), Clock { 2_000L }, ElapsedClock { elapsed }, PolicyLock(), dispatcher,
+        )
+
+        assertEquals(RecoveryResult.AppsStillRestricted(setOf(GAME)), strict.recover(AuthMethod.PIN, PIN.toCharArray()))
+        assertTrue(controller.deviceOwner)
+        assertEquals(0, controller.ownerRemovalCalls)
+    }
+
+    // --- Device hardening (M3 stage 4) ---
+
+    /** Turns hardening on the normal way: unlock with the PIN, switch on, lock. */
+    private suspend fun harden() {
+        assertTrue(security.authenticator.unlock(PIN.toCharArray()) is AuthResult.Success)
+        assertEquals(HardeningResult.Done(Hardening.entries.toSet(), emptyMap()), repository.setPhoneProtection(on = true))
+        security.sessions.lock()
+    }
+
+    @Test
+    fun `hardening on - the PIN still recovers, every item is lifted before Device Owner goes`() = runTest(dispatcher) {
+        restrict(GAME)
+        harden()
+
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = false), recovery.recover(AuthMethod.PIN, PIN.toCharArray()))
+
+        assertEquals(emptySet<Hardening>(), controller.hardening)
+        assertFalse(controller.deviceOwner)
+        assertTrue(db.hardeningLedgerDao().all().none { it.wanted })
+        // Every item was turned off (and none on again) before clearDeviceOwner.
+        assertEquals(Hardening.entries.map { it to false }, controller.hardeningCalls.takeLast(Hardening.entries.size))
+    }
+
+    @Test
+    fun `hardening on - the recovery code alone still recovers, with the PIN's key lost`() = runTest(dispatcher) {
+        harden()
+        sealer.loseKey()
+
+        assertEquals(RecoveryResult.Completed(false), recovery.recover(AuthMethod.RECOVERY_CODE, recoveryCode))
+        assertEquals(emptySet<Hardening>(), controller.hardening)
+        assertFalse(controller.deviceOwner)
+    }
+
+    @Test
+    fun `hardening is lifted even with no ledger row (lost or never written)`() = runTest(dispatcher) {
+        controller.hardening += Hardening.entries
+
+        assertEquals(RecoveryResult.Completed(false), recovery.recover(AuthMethod.PIN, PIN.toCharArray()))
+        assertEquals(emptySet<Hardening>(), controller.hardening)
+    }
+
+    @Test
+    fun `an item that can't be lifted keeps Device Owner, the rest are lifted, and a retry finishes`() = runTest(dispatcher) {
+        harden()
+        controller.refuseHardening = setOf(Hardening.NO_DEBUGGING)
+
+        val result = recovery.recover(AuthMethod.PIN, PIN.toCharArray())
+
+        assertEquals(RecoveryResult.AppsStillRestricted(setOf(RecoveryCoordinator.HARDENING_PREFIX + "no_debugging_features")), result)
+        assertTrue(controller.deviceOwner)
+        assertEquals(0, controller.ownerRemovalCalls)
+        assertEquals(setOf(Hardening.NO_DEBUGGING), controller.hardening)
+        assertEquals(RecoveryPhase.IN_PROGRESS, db.recoveryStateDao().get()?.phase)
+        // Hardening can't be turned back on while recovery is in progress, nor by reconcile.
+        assertEquals(ReconcileReport.RecoveryInProgress, repository.reconcile())
+
+        controller.refuseHardening = emptySet()
+        assertEquals(RecoveryResult.Completed(false), recovery.recover(AuthMethod.PIN, PIN.toCharArray()))
+        assertEquals(emptySet<Hardening>(), controller.hardening)
+        assertFalse(controller.deviceOwner)
+    }
+
+    @Test
+    fun `an unreadable hardening state is treated as still on`() = runTest(dispatcher) {
+        val unreadable = object : DeviceOwnerController by controller {
+            override fun hardeningState(hardening: Hardening) = HardeningState.Unknown("test")
+        }
+        val strict = RecoveryCoordinator(
+            unreadable, security.authenticator, security.sessions, db.appPolicyDao(), db.auditLogDao(),
+            db.suspensionLedgerDao(), db.recoveryStateDao(), db.hardeningLedgerDao(), Clock { 2_000L }, ElapsedClock { elapsed }, PolicyLock(), dispatcher,
+        )
+
+        val result = strict.recover(AuthMethod.PIN, PIN.toCharArray())
+
+        assertEquals(RecoveryResult.AppsStillRestricted(Hardening.entries.map { RecoveryCoordinator.HARDENING_PREFIX + it.auditKey }.toSet()), result)
+        assertTrue(controller.deviceOwner)
+        assertEquals(0, controller.ownerRemovalCalls)
+    }
+
+    @Test
+    fun `restart during recovery lifts hardening without a secret, never removes Device Owner`() = runTest(dispatcher) {
+        harden()
+        db.recoveryStateDao().upsert(RecoveryStateEntity(phase = RecoveryPhase.IN_PROGRESS, startedAtMillis = 1, updatedAtMillis = 1))
+
+        assertEquals(RecoveryResume.AppsLifted(emptySet()), recovery.resumeAfterRestart())
+
+        assertEquals(emptySet<Hardening>(), controller.hardening)
+        assertTrue(controller.deviceOwner)
+        assertEquals(0, controller.ownerRemovalCalls)
+    }
+
+    @Test
+    fun `recovery after Device Owner is gone records that hardening is no longer wanted`() = runTest(dispatcher) {
+        harden()
+        controller.deviceOwner = false
+
+        assertEquals(RecoveryResult.Completed(deviceOwnerWasAlreadyGone = true), recovery.recover(AuthMethod.PIN, PIN.toCharArray()))
+        assertTrue(db.hardeningLedgerDao().all().none { it.wanted })
     }
 
     private suspend fun audit(): List<AuditLogEntity> = db.auditLogDao().observeRecent(100).first()
